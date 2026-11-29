@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aistructor"
+version = "0.1.0"
+description = "AIstructor: an AI driving instructor that watches the road and speaks up in Arabic or English"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "AIstructor License (source-available, non-commercial)" }
+authors = [{ name = "Mohammed Abdullah", email = "245815331+alza3eemhq@users.noreply.github.com" }]
+dependencies = ["numpy>=1.24", "opencv-python>=4.8", "ultralytics>=8.3", "lap>=0.5.12"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+aistructor = "aistructor.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["aistructor*"]

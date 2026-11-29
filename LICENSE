@@ -1,0 +1,37 @@
+AIstructor License
+
+Copyright (c) 2026 Mohammed Abdullah. All rights reserved, except as granted below.
+
+1. Permitted use
+   You may use, copy and modify this software ("the Software") for personal,
+   educational or non-commercial research purposes, free of charge.
+
+2. Commercial use needs a written licence
+   Any other use requires a separate written licence from the copyright holder.
+   This includes, without limitation:
+   a) use by or for a company, government entity, public authority or any other
+      organisation in its operations, products or services;
+   b) selling, licensing, sublicensing or renting the Software or any work
+      based on it;
+   c) offering a product or service, paid or free, that uses the Software or
+      any work based on it.
+
+3. Sharing
+   You may share the Software, or a modified version, only for the purposes in
+   section 1, free of charge, with this licence and the copyright notice above
+   kept intact.
+
+4. Third-party components
+   The Software depends on third-party components that keep their own licences,
+   including Ultralytics YOLO (AGPL-3.0). This licence does not change them.
+
+5. No warranty
+   The Software is provided "as is", without warranty of any kind. The copyright
+   holder is not liable for any claim, damages or other liability arising from
+   the Software or its use.
+
+6. Termination
+   Any breach of this licence ends the rights it grants.
+
+Commercial licensing: contact the copyright holder through
+https://github.com/alza3eemhq

@@ -1,0 +1,101 @@
+"""The main entry point: feed frames in, get perception and coaching events out."""
+from __future__ import annotations
+
+from typing import Callable, Iterator, Optional
+
+import numpy as np
+
+from .config import CoachConfig
+from .messages import message_for
+from .perception import HoughLaneDetector, LeadTracker, YoloDetector
+from .report import TripReport
+from .risk import DEFAULT_RULES, EventEngine, evaluate
+from .types import Event, FrameResult, Perception
+
+
+class Coach:
+    """
+    >>> coach = Coach()
+    >>> for frame, t in frames:
+    ...     result = coach.process(frame, t)
+    ...     for event in result.started:
+    ...         print(event.message)
+    """
+
+    def __init__(self, config: Optional[CoachConfig] = None, detector=None, lane_detector=None, rules=None):
+        self.config = config or CoachConfig()
+        c = self.config
+        self.detector = detector or YoloDetector(c.model, c.detector_conf, c.image_size, c.device)
+        self.lanes = lane_detector or HoughLaneDetector(smoothing=c.lane_smoothing)
+        self.lead = LeadTracker(c.camera_hfov_deg, c.vehicle_height_m, c.corridor_width, c.ttc_history_s, c.hood_line)
+        self.rules = rules or DEFAULT_RULES
+        self.engine = EventEngine(c)
+        self._last_t = 0.0
+        self._frames = 0
+
+    def perceive(self, frame: np.ndarray, t: float, speed_kmh: Optional[float] = None) -> Perception:
+        h, w = frame.shape[:2]
+        detections = self.detector.detect(frame)
+        lanes = self.lanes.detect(frame)
+        lead = self.lead.update(detections, lanes, (w, h), t, speed_kmh)
+        return Perception(t=t, frame_size=(w, h), detections=detections, lanes=lanes, lead=lead, speed_kmh=speed_kmh)
+
+    def process(self, frame: np.ndarray, t: float, speed_kmh: Optional[float] = None) -> FrameResult:
+        p = self.perceive(frame, t, speed_kmh)
+        conditions = evaluate(p, self.config, self.rules)
+        active, started = self.engine.update(conditions, t)
+        for e in started:
+            e.message = message_for(e, self.config.language)
+        self._last_t, self._frames = t, self._frames + 1
+        return FrameResult(perception=p, active=active, started=started)
+
+    def report(self) -> TripReport:
+        self.engine.close(self._last_t)
+        return TripReport(duration_s=self._last_t, events=list(self.engine.history), frames=self._frames,
+                          language=self.config.language)
+
+
+def read_video(path: str, stride: int = 1) -> Iterator[tuple[np.ndarray, float]]:
+    """Yields (frame, seconds) from a video file."""
+    import cv2
+
+    cap = cv2.VideoCapture(path)
+    if not cap.isOpened():
+        raise FileNotFoundError(path)
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    i = 0
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if i % stride == 0:
+                yield frame, i / fps
+            i += 1
+    finally:
+        cap.release()
+
+
+def analyze_video(path: str, config: Optional[CoachConfig] = None, out_path: Optional[str] = None,
+                  stride: int = 1, on_event: Optional[Callable[[Event], None]] = None) -> TripReport:
+    """Runs the coach over a whole video. Optionally writes an annotated copy."""
+    import cv2
+
+    from .render import draw
+
+    coach = Coach(config)
+    writer = None
+    fps = (cv2.VideoCapture(path).get(cv2.CAP_PROP_FPS) or 30.0) / stride
+    for frame, t in read_video(path, stride):
+        r = coach.process(frame, t)
+        if on_event:
+            for e in r.started:
+                on_event(e)
+        if out_path:
+            if writer is None:
+                h, w = frame.shape[:2]
+                writer = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+            writer.write(draw(frame, r))
+    if writer:
+        writer.release()
+    return coach.report()
