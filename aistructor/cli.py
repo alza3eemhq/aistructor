@@ -69,6 +69,8 @@ def main(argv=None) -> int:
         p.add_argument("--student", help="learner's name; created on first use, and the lesson is added to their record")
         p.add_argument("--type", dest="kind", default="new", choices=["new", "licensed"],
                        help="new learner, or holds a licence from another country (for a new learner record)")
+        p.add_argument("--gender", default="male", choices=["male", "female"],
+                       help="for a new learner record: a female learner gets a female instructor's voice")
         p.add_argument("--stage", type=int, help="curriculum stage 1-7 (default: the learner's next stage)")
         p.add_argument("--students-dir", default="students")
 
@@ -93,6 +95,8 @@ def main(argv=None) -> int:
                     help="camera as role=index or role=url, e.g. road=0 or right_rear=rtsp://...")
     lv.add_argument("--no-window", action="store_true", help="do not show the live view")
     lv.add_argument("--no-voice", action="store_true", help="text only, no spoken instructor")
+    lv.add_argument("--talk", action="store_true",
+                    help="the learner can talk to the instructor (microphone, faster-whisper and Ollama on the kit)")
     lv.add_argument("--route", help="route.json planned by `aistructor route`")
     lv.add_argument("--gps", help="GPS receiver port, e.g. COM3 or /dev/ttyUSB0")
 
@@ -108,8 +112,15 @@ def main(argv=None) -> int:
 
     vt = sub.add_parser("voice-test", help="hear the instructor's voice")
     vt.add_argument("--lang", default="ar", choices=["ar", "en"])
-    vp = sub.add_parser("voice-prepare", help="download every sentence once, so the car needs no internet")
+    vt.add_argument("--gender", default="male", choices=["male", "female"])
+    vt.add_argument("--name", help="a learner's name to greet, e.g. سالم")
+    tk = sub.add_parser("talk-test", help="talk with the instructor at the desk: speak, and it answers (Ctrl+C to stop)")
+    tk.add_argument("--gender", default="male", choices=["male", "female"])
+    tk.add_argument("--name", help="the learner's name")
+    tk.add_argument("--type", dest="typed", action="store_true", help="type instead of speaking (no microphone)")
+    vp = sub.add_parser("voice-prepare", help="make every fixed sentence once, so the car needs no internet")
     vp.add_argument("--lang", default="ar", choices=["ar", "en"])
+    vp.add_argument("--gender", default="male", choices=["male", "female"])
     sl = sub.add_parser("students", help="list learners and where each one is")
     sl.add_argument("--students-dir", default="students")
     sl.add_argument("--lang", default="ar", choices=["ar", "en"])
@@ -119,18 +130,51 @@ def main(argv=None) -> int:
     from .session import run_session
 
     if args.cmd == "voice-test":
+        import time as _t
+
+        from . import speech
         from .voice import play, synth
-        text = "مرحبًا، أنا مدرّبك. انتبه، أنت تخرج من المسار." if args.lang == "ar" else \
-            "Hello, I am your instructor. Careful, you are drifting out of your lane."
-        path = synth(text, args.lang)
+        female = args.gender == "female"
+        text = (speech.greeting("roundabouts", args.name, female) if args.lang == "ar" else
+                "Hello, I am your instructor. Careful, you are drifting out of your lane.")
+        t0 = _t.time()
+        path = synth(text, args.lang, gender=args.gender)
+        print(f"made in {_t.time() - t0:.1f} s")
         if path:
             play(path)
-            print("ok:", text)
+            print("ok:", path)
         return 0 if path else 1
+
+    if args.cmd == "talk-test":
+        import time as _t
+
+        from . import speech
+        from .talk import Brain, Conversation
+        from .voice import Speaker
+        female = args.gender == "female"
+        spk = Speaker("ar", gender=args.gender)
+        chat = Conversation(spk, Brain(args.name, female), female, listen=not args.typed)
+        chat.ctx = {"stage": "الدوّارات", "minutes": 12, "speed_kmh": 40,
+                    "mistakes": ["لم تنظر في المرآة وتلتفت إلى النقطة العمياء قبل التحرّك"]}
+        spk.say(speech.greeting("roundabouts", args.name, female))
+        chat.start()
+        print("loading the ears... then talk (Ctrl+C to stop)" if not args.typed else "type and press Enter (Ctrl+C to stop)")
+        last = 0
+        try:
+            while True:
+                if args.typed:
+                    chat.heard(input("> "))
+                _t.sleep(0.2)
+                for t, who, text in chat.log[last:]:  # show the conversation (Arabic may look broken in cmd)
+                    print(f"{'you' if who == 'learner' else 'instructor'}: {text}", flush=True)
+                last = len(chat.log)
+        except KeyboardInterrupt:
+            chat.stop()
+        return 0
 
     if args.cmd == "voice-prepare":
         from .voice import prepare
-        ok, n = prepare(args.lang)
+        ok, n = prepare(args.lang, args.gender)
         print(f"ready offline: {ok} of {n} sentences")
         return 0 if ok == n else 1
 
@@ -187,7 +231,7 @@ def main(argv=None) -> int:
     if args.student:
         from .training import StudentStore
         store = StudentStore(args.students_dir)
-        student = store.get(store.make_id(args.student)) or store.create(args.student, args.kind)
+        student = store.get(store.make_id(args.student)) or store.create(args.student, args.kind, args.gender)
     route = gps = None
     if getattr(args, "route", None):
         from .navigation import Route
@@ -206,7 +250,7 @@ def main(argv=None) -> int:
         sources = _cams(args.cam)
         print("lesson started. press q in the window to finish.", flush=True)
         rep = run_session(sources, _config(args), out_dir=out_dir, live=True,
-                          show=not args.no_window, voice=not args.no_voice, **kw)
+                          show=not args.no_window, voice=not args.no_voice, talk=args.talk, **kw)
     _finish(rep, out_dir)
     return 0
 

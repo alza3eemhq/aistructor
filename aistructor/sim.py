@@ -144,14 +144,14 @@ def build_app(students_dir: str = "students"):
                  "style='width:100%;height:460px;border:0;border-radius:12px'></iframe>")
         return frame, info, path
 
-    def analyze(lang, vehicle, stride, who, new_name, kind, stage_pick, roundabouts_ok, voice, road,
+    def analyze(lang, vehicle, stride, who, new_name, kind, gender, stage_pick, roundabouts_ok, voice, road,
                 route_file=None, gpx_file=None, progress=gr.Progress()):
         if not road:
             raise gr.Error("Add the front camera video first.")
         student = None
         if who == NEW:
             if new_name.strip():
-                student = store.create(new_name.strip(), kind)
+                student = store.create(new_name.strip(), kind, gender)
         elif who:
             student = store.get(who.split(" · ")[-1])
         stage = None if stage_pick == AUTO else int(stage_pick.split(".")[0])
@@ -189,6 +189,8 @@ def build_app(students_dir: str = "students"):
                 who = gr.Dropdown(names(), value=NEW, label="Learner")
                 new_name = gr.Textbox(label="New learner's name", placeholder="e.g. Ahmed Saeed")
                 kind = gr.Radio([(LEARNER_TYPES[k][1], k) for k in LEARNER_TYPES], value="new", label="Learner type")
+                gender = gr.Radio([("Male: male instructor", "male"), ("Female: female instructor", "female")],
+                                  value="male", label="Learner")
                 stage_pick = gr.Dropdown(stage_choices, value=AUTO, label="Lesson stage")
                 road = gr.Video(label="Front camera video", sources=["upload"], height=240)
                 with gr.Accordion("Options", open=False):
@@ -223,7 +225,7 @@ def build_app(students_dir: str = "students"):
                 route_info = gr.HTML()
             route_out = gr.File(label="route.json")
             plan_btn.click(plan_route, [start, end, stage_r, minutes], [route_map, route_info, route_out])
-        kw = dict(fn=analyze, inputs=[lang, vehicle, stride, who, new_name, kind, stage_pick, roundabouts_ok, voice, road,
+        kw = dict(fn=analyze, inputs=[lang, vehicle, stride, who, new_name, kind, gender, stage_pick, roundabouts_ok, voice, road,
                                       route_file, gpx_file],
                   outputs=[result, video, clips, report, who])
         try:  # newer Gradio: one progress bar, on the result only

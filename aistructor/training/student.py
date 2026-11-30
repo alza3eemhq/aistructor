@@ -22,6 +22,7 @@ class Student:
     id: str
     name: str
     kind: str = "new"  # "new" or "licensed"
+    gender: str = "male"  # "male" or "female": who teaches, and how the learner is spoken to
     stage: int = 1
     lessons: list = field(default_factory=list)
     mastery: dict = field(default_factory=dict)  # skill -> 0..1
@@ -56,7 +57,7 @@ class StudentStore:
 
     @staticmethod
     def make_id(name: str) -> str:
-        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        slug = re.sub(r"\W+", "-", name.lower()).strip("-")  # Arabic names keep their letters
         return slug or f"student-{int(time.time())}"
 
     def list(self) -> list[Student]:
@@ -73,11 +74,12 @@ class StudentStore:
         with open(p, encoding="utf-8") as f:
             return Student(**json.load(f))
 
-    def create(self, name: str, kind: str = "new") -> Student:
+    def create(self, name: str, kind: str = "new", gender: str = "male") -> Student:
         sid = self.make_id(name)
         if self.get(sid):
             sid = f"{sid}-{int(time.time()) % 10000}"
-        s = Student(id=sid, name=name, kind=kind if kind in LEARNER_TYPES else "new")
+        s = Student(id=sid, name=name, kind=kind if kind in LEARNER_TYPES else "new",
+                    gender="female" if gender == "female" else "male")
         self.save(s)
         return s
 

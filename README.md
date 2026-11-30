@@ -4,6 +4,8 @@ An AI street-driving instructor for the Abu Dhabi road test. It runs as a kit in
 
 The rules come from a street-driving instructor in Al Ain with more than 25 years of training learners for the Abu Dhabi test and on the UAE road rules, so it checks what the examiner checks, the way an instructor would.
 
+![A 60-minute lesson planned by AIstructor on real Al Ain roads](docs/img/lesson-route.png)
+
 > Status: early. Simulation and live modes run today, with road, cabin and blind-spot analysis; the in-car kit is designed, not built yet. OBD-II comes next.
 
 ## What it sees
@@ -60,7 +62,28 @@ AIstructor teaches. It follows a curriculum built from an Al Ain street instruct
 
 New learners start at stage 2 after the assessment; learners who hold a licence from another country can start at stage 3.
 
-The voice is a neural Arabic (UAE) or English voice. `aistructor voice-prepare` downloads every sentence once so the car needs no internet.
+In the car the instructor speaks the Emirati dialect, and the written report stays in Fusha. A male learner gets a male instructor and a female learner a female instructor, each spoken to the way Emiratis speak (إنت / إنتي).
+
+The voice is made on the kit itself, with no internet: [Habibi-TTS](https://github.com/SWivid/Habibi-TTS) has a model trained for the Emirati dialect, so names, distances and any new sentence come out in the same voice. Without it, Microsoft's online UAE voices are used. `aistructor voice-prepare` makes every fixed sentence ahead of time.
+
+```bash
+pip install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128   # NVIDIA GPU
+pip install -e ".[voice]"
+aistructor voice-test --gender female --name مريم
+```
+
+### Talking with the instructor
+
+The learner can talk to the instructor, hands on the wheel: it listens all the time and answers in a sentence or two, in the Emirati dialect. "Why was that a mistake?", "who goes first here?". Everything runs on the kit with no internet: the microphone and [faster-whisper](https://github.com/SYSTRAN/faster-whisper) for listening, a small language model in [Ollama](https://ollama.com) that is told what is happening in the lesson, and the instructor's voice.
+
+The language model only talks; it never decides anything about the driving. A correction always cuts the conversation off, and a question asked in a roundabout, at a junction or in the middle of a task waits until it is over ("one moment, let's finish here first").
+
+```bash
+ollama pull qwen3:4b                     # or any model: AISTRUCTOR_LLM=...
+pip install -e ".[voice,talk]"
+aistructor talk-test --name سالم          # at the desk: talk, and it answers
+aistructor live --cam road=0 --cam cabin=1 --gps COM3 --route route.json --talk
+```
 
 ## Pass or fail, like the real test
 
@@ -162,7 +185,10 @@ aistructor/
   session.py    one lesson end to end: video, clips, report
   sim.py        simulation page in the browser
   training/     curriculum, learner records, the instructor's cues, lesson feedback
+  speech.py     what the instructor says in the car, in the Emirati dialect
   voice.py      the instructor's voice
+  tts_local.py  the Emirati voice made on the kit (Habibi-TTS)
+  talk.py       talking with the instructor: listening, a local language model, waiting for a calm road
   navigation/   maps, route planning, directions and tasks, GPS
   coach.py      the pipeline
 ```

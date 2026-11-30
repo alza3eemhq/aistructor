@@ -51,6 +51,7 @@ class Instructor:
         self.off_route = False
         self.given: list[dict] = []  # every instruction given, and whether it was carried out
         self.position = None
+        self.female = False  # speak to a female learner as one
 
     # ---------- what the instructor says ----------
     def _cue(self, t, key, text, say: str = ""):
@@ -113,20 +114,20 @@ class Instructor:
         if m.kind == "arrive":
             if ahead <= ANNOUNCE_NEAR and ("arrive",) not in self._said:
                 self._said.add(("arrive",))
-                cues.append(self._cue(t, "arrive", m.text(self.lang), spoken.maneuver(m)))
+                cues.append(self._cue(t, "arrive", m.text(self.lang), spoken.maneuver(m, female=self.female)))
             return
         if ahead <= ANNOUNCE_FAR and (self._next, "far") not in self._said and ahead > ANNOUNCE_NEAR + 40:
             self._said.add((self._next, "far"))
             cues.append(self._cue(t, f"route_{self._next}", m.text(self.lang, metres=ahead),
-                                  spoken.maneuver(m, metres=ahead)))
+                                  spoken.maneuver(m, metres=ahead, female=self.female)))
         if ahead <= ANNOUNCE_NEAR and (self._next, "near") not in self._said:
             self._said.add((self._next, "near"))
-            cues.append(self._cue(t, f"route_{self._next}_now", m.text(self.lang), spoken.maneuver(m)))
+            cues.append(self._cue(t, f"route_{self._next}_now", m.text(self.lang), spoken.maneuver(m, female=self.female)))
         if self.off_route and ("off", self._seg) not in self._said:
             self._said.add(("off", self._seg))
             cues.append(self._cue(t, "off_route", "لقد خرجت عن الطريق المحدّد، اتبع توجيهاتي للعودة." if self.lang == "ar"
                                   else "You have left the route; follow my directions back.",
-                                  spoken.PROMPTS["off_route"]))
+                                  spoken.prompt("off_route", self.female)))
 
     # ---------- tasks ----------
     def _tasks(self, p: Perception, t, last_check, cues, events):
@@ -153,7 +154,7 @@ class Instructor:
             if cmd.kind == "move_off" and t >= cmd.t and ("move_off", cmd.t) not in self._said:
                 self._said.add(("move_off", cmd.t))
                 m = Maneuver(0, 0, 0, "move_off")
-                cues.append(self._cue(t, "move_off", m.text(self.lang), spoken.maneuver(m)))
+                cues.append(self._cue(t, "move_off", m.text(self.lang), spoken.maneuver(m, female=self.female)))
             if self.cmd is cmd and not cmd.done and t > cmd.deadline:
                 events.append(self._event(t, cmd.kind, {"task": cmd.kind, "side": cmd.side}))
                 cmd.done = True
@@ -172,11 +173,11 @@ class Instructor:
             side = "left" if p.lanes.left_solid is False else "right"
             self.cmd = Command("lane_change", side, t, t + 20)
             m = Maneuver(0, 0, 0, "lane_change", side)
-            cues.append(self._cue(t, "lane_change", m.text(self.lang), spoken.maneuver(m)))
+            cues.append(self._cue(t, "lane_change", m.text(self.lang), spoken.maneuver(m, female=self.female)))
         elif self.pull_every_s and t - self._last_cmd_t >= self.pull_every_s:
             self.cmd = Command("pull_over", "right", t, t + 45)
             m = Maneuver(0, 0, 0, "pull_over")
-            cues.append(self._cue(t, "pull_over", m.text(self.lang), spoken.maneuver(m)))
+            cues.append(self._cue(t, "pull_over", m.text(self.lang), spoken.maneuver(m, female=self.female)))
 
     def update(self, p: Perception, t: float, position=None, last_check: Optional[dict] = None):
         cues, events = [], []
@@ -185,6 +186,20 @@ class Instructor:
             self._route(position, t, cues, events)
         self._tasks(p, t, last_check, cues, events)
         return cues, events
+
+    def coming_up(self) -> tuple:
+        """The next route instruction (in Arabic) and how far ahead it is, or (None, None)."""
+        if not self.route or self.position is None or self._next >= len(self.route.maneuvers):
+            return None, None
+        m = self.route.maneuvers[self._next]
+        return m.text("ar"), self._ahead_m(self.position, m.index)
+
+    def busy(self) -> bool:
+        """Too busy to chat: a task under way, or a junction or roundabout close ahead."""
+        if self.cmd and not self.cmd.done:
+            return True
+        _, ahead = self.coming_up()
+        return ahead is not None and ahead < 150
 
     def summary(self) -> dict:
         done = sum(1 for g in self.given if g["done"])

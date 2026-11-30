@@ -59,7 +59,7 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
                 voice: bool = False, route=None, gps=None,
                 on_frame: Optional[Callable[[np.ndarray, float], None]] = None,
                 on_progress: Optional[Callable[[float], None]] = None,
-                max_seconds: Optional[float] = None) -> TripReport:
+                max_seconds: Optional[float] = None, talk: bool = False) -> TripReport:
     import cv2
 
     from .render import draw
@@ -74,15 +74,18 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
     lesson_stage = get_stage(stage if stage is not None else (student.stage if student else 1))
     trainer = Trainer(lesson_stage, lang, config=coach.config)
     trainer.name = student.name if student else None
+    female = bool(student and getattr(student, "gender", "male") == "female")
+    trainer.female = female
     from . import speech
     quiet = lesson_stage.key == "mock_test"  # like the real examiner: no corrections while driving
     spoken: list = []  # (t, text, urgent) for the voice track
     speaker = None
     if voice and live:  # in the mock test only directions are spoken, like the examiner
         from .voice import Speaker
-        speaker = Speaker(lang)
+        speaker = Speaker(lang, gender="female" if female else "male")
     from .navigation import Instructor
     instructor = Instructor(route, lesson_stage.key, lang, coach.config)
+    instructor.female = female
 
     def _cue(c):
         if quiet and c.kind != "command" and c.kind != "brief":
@@ -94,14 +97,22 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
         if on_cue:
             on_cue(c)
 
+    last_event = [-1e9]
+
     def _event(e):
+        last_event[0] = e.t_start
         if not quiet:
-            line = (speech.event_line(e) if lang == "ar" else None) or e.message
+            line = (speech.event_line(e, female) if lang == "ar" else None) or e.message
             spoken.append((e.t_start, line, True))
             if speaker:
                 speaker.say(line, urgent=True)
         if on_event:
             on_event(e)
+
+    chat = None
+    if talk and speaker and not quiet:  # the learner can talk to the instructor (not in the mock test)
+        from .talk import Brain, Conversation
+        chat = Conversation(speaker, Brain(trainer.name, female), female).start()
 
     first = trainer.start()
     if first:
@@ -128,6 +139,12 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
                 _event(e)
             for cue in trainer.update(r):
                 _cue(cue)
+            if chat:
+                nxt, ahead = instructor.coming_up()
+                chat.update({"t": t, "stage": lesson_stage.ar, "minutes": t / 60, "speed_kmh": speed,
+                             "next": nxt if ahead is None or ahead < 600 else None,
+                             "mistakes": [e.message for e in coach.engine.history[-3:]],
+                             "busy": instructor.busy() or t - last_event[0] < 4})
             view = compose(draw(road, r), frames)
             if writer is None:
                 h, w = view.shape[:2]
@@ -141,6 +158,8 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
                     break
             if max_seconds and t >= max_seconds:
                 break
+    if chat:
+        chat.stop()
     if writer:
         writer.release()
         _to_h264(video_path)
@@ -149,16 +168,16 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
 
     report = coach.report()
     if lang == "ar":  # the instructor says goodbye at the end of the lesson
-        bye = speech.goodbye(report.ready, trainer.name)
+        bye = speech.goodbye(report.ready, trainer.name, female)
         if speaker:
             speaker.say(bye)
         if voice and writer:
             from .voice import synth, wav_seconds
-            path = synth(bye, lang)
+            path = synth(bye, lang, gender="female" if female else "male")
             spoken.append((max(0.0, report.duration_s - (wav_seconds(path) if path else 6.0) - 0.5), bye, True))
     if writer and voice and spoken:
         from .voice import add_voice_track
-        add_voice_track(video_path, spoken, lang)
+        add_voice_track(video_path, spoken, lang, "female" if female else "male")
     clips = cut_clips(video_path, report.events, os.path.join(out_dir, "clips"), report.duration_s)
     data = report.to_dict()
     data["video"] = "lesson.mp4"
@@ -176,6 +195,8 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
     fb = lesson_feedback(report, lesson_stage, trainer.cues, cams, lang, student, marks)
     data["training"] = fb
     data["instructor"] = instructor.summary()
+    if chat:
+        data["conversation"] = [{"t": round(t, 1), "who": who, "text": text} for t, who, text in chat.log]
     if student is not None:
         apply_to_student(student, report, fb, cams)
         if store is not None:

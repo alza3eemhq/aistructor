@@ -1,6 +1,8 @@
-"""The instructor's voice: Arabic (UAE) or English, neural text-to-speech.
+"""The instructor's voice: Arabic (UAE) or English, neural text-to-speech, male or female to match the learner.
 
-Speech comes from Microsoft's neural voices through edge-tts and is cached on
+Arabic is spoken by an Emirati voice made on the kit itself (Habibi-TTS, see
+tts_local.py) when it is installed. Otherwise speech comes from Microsoft's
+neural voices through edge-tts. Either way it is cached on
 disk, so every sentence is downloaded once; after `aistructor voice-prepare`
 the car needs no internet. Playback runs in the background so the lesson never
 waits for the voice. Corrections jump the queue ahead of prompts and praise.
@@ -9,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import queue
 import subprocess
 import sys
 import threading
@@ -17,13 +18,24 @@ import wave
 from typing import Optional
 
 VOICES = {"ar": "ar-AE-HamdanNeural", "en": "en-GB-RyanNeural"}
+VOICES_FEMALE = {"ar": "ar-AE-FatimaNeural", "en": "en-GB-SoniaNeural"}
 CACHE = os.path.join(os.path.expanduser("~"), ".aistructor", "voice")
 
 
-def synth(text: str, language: str = "ar", voice: Optional[str] = None) -> Optional[str]:
-    """Path to a WAV of the sentence, from the cache or freshly made. None when it cannot be made."""
-    voice = voice or VOICES.get(language, VOICES["en"])
+def synth(text: str, language: str = "ar", voice: Optional[str] = None, gender: str = "male") -> Optional[str]:
+    """Path to a WAV of the sentence, from the cache or freshly made. None when it cannot be made.
+    Arabic is spoken in the Emirati voice made on the kit (Habibi-TTS) when it is installed;
+    otherwise, or if it fails, by Microsoft's online voice."""
     os.makedirs(CACHE, exist_ok=True)
+    if language == "ar" and voice is None:
+        from . import tts_local
+        if tts_local.available():
+            ref = tts_local.reference(gender)[0]
+            key = hashlib.sha1(f"habibi|{gender}|{ref}|{text}".encode()).hexdigest()[:16]
+            wav = os.path.join(CACHE, f"{key}.wav")
+            if os.path.exists(wav) or tts_local.synth(text, wav, gender):
+                return wav
+    voice = voice or (VOICES_FEMALE if gender == "female" else VOICES).get(language, VOICES["en"])
     key = hashlib.sha1(f"{voice}|{text}".encode()).hexdigest()[:16]
     wav = os.path.join(CACHE, f"{key}.wav")
     if os.path.exists(wav):
@@ -50,77 +62,133 @@ def wav_seconds(path: str) -> float:
         return w.getnframes() / float(w.getframerate())
 
 
-def play(path: str) -> None:
-    """Blocking playback of a WAV file."""
+def play(path: str, stop: Optional[threading.Event] = None) -> None:
+    """Play a WAV file to the end, or until `stop` is set (a correction cutting in)."""
+    import time
+
+    seconds = wav_seconds(path)
     if sys.platform == "win32":
         import winsound
-        winsound.PlaySound(path, winsound.SND_FILENAME)
-    elif sys.platform == "darwin":
-        subprocess.run(["afplay", path], check=False)
+        winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
+        proc = None
     else:
-        subprocess.run(["aplay", "-q", path], check=False)
+        proc = subprocess.Popen(["afplay", path] if sys.platform == "darwin" else ["aplay", "-q", path])
+    end = time.time() + seconds + 0.05
+    while time.time() < end:
+        if stop is not None and stop.is_set():
+            if proc is None:
+                winsound.PlaySound(None, 0)
+            else:
+                proc.terminate()
+            return
+        time.sleep(0.02)
+    if proc is not None:
+        proc.wait()
+
+
+def sentences(text: str) -> list[str]:
+    """Split a reply at full stops, so the first sentence is heard while the rest are being made.
+    Commas stay inside a sentence, and a short piece joins its neighbour: both sound choppy alone."""
+    import re
+    parts = [p for p in re.split(r"(?<=[.!؟?])\s+", text.strip()) if p]
+    out, cur = [], ""
+    for p in parts:
+        cur = f"{cur} {p}".strip()
+        if len(cur) >= 25:
+            out.append(cur)
+            cur = ""
+    if cur:
+        if out and len(cur) < 25:
+            out[-1] = f"{out[-1]} {cur}"
+        else:
+            out.append(cur)
+    return out
 
 
 class Speaker:
-    """Speaks in a background thread. `say(text, urgent=True)` for corrections."""
+    """Speaks in a background thread, one sentence at a time.
 
-    def __init__(self, language: str = "ar", enabled: bool = True):
+    `say(text, urgent=True)` is for corrections: it drops anything still waiting and
+    cuts off whatever is being said, the way an instructor talks over a chat to say
+    "back in your lane!". `speaking` is set while a sentence plays, so the
+    microphone can ignore the instructor's own voice."""
+
+    def __init__(self, language: str = "ar", enabled: bool = True, gender: str = "male"):
         self.language = language
+        self.gender = gender
         self.enabled = enabled
-        self._q: "queue.PriorityQueue" = queue.PriorityQueue(maxsize=3)
-        self._n = 0
+        self.speaking = threading.Event()
+        self._stop = threading.Event()
+        self._items: list = []  # (urgent, sentence)
+        self._cv = threading.Condition()
+        self._urgent_now = False
         if enabled:
+            if language == "ar":
+                from . import tts_local
+                tts_local.warm()
             threading.Thread(target=self._run, daemon=True).start()
 
     def say(self, text: str, urgent: bool = False) -> None:
         if not self.enabled or not text:
             return
-        self._n += 1
-        try:
-            self._q.put_nowait((0 if urgent else 1, self._n, text))
-        except queue.Full:  # never fall behind the lesson: drop what is stale
+        with self._cv:
             if urgent:
-                try:
-                    self._q.get_nowait()
-                    self._q.put_nowait((0, self._n, text))
-                except (queue.Empty, queue.Full):
-                    pass
+                self._items = [i for i in self._items if i[0]]  # the chat can wait
+                if self.speaking.is_set() and not self._urgent_now:
+                    self._stop.set()
+            elif len(self._items) > 6:  # never fall behind the lesson
+                return
+            self._items += [(urgent, s) for s in sentences(text)]
+            self._items.sort(key=lambda i: not i[0])
+            self._cv.notify()
+
+    def busy(self) -> bool:
+        with self._cv:
+            return self.speaking.is_set() or bool(self._items)
 
     def _run(self) -> None:
         while True:
-            _, _, text = self._q.get()
-            path = synth(text, self.language)
-            if path:
-                try:
-                    play(path)
-                except Exception:
-                    pass
+            with self._cv:
+                while not self._items:
+                    self._cv.wait()
+                urgent, text = self._items.pop(0)
+            path = synth(text, self.language, gender=self.gender)
+            if not path:
+                continue
+            self._stop.clear()
+            self._urgent_now = urgent
+            self.speaking.set()
+            try:
+                play(path, self._stop)
+            except Exception:
+                pass
+            finally:
+                self.speaking.clear()
 
 
-def all_sentences(language: str = "ar") -> list[str]:
+def all_sentences(language: str = "ar", gender: str = "male") -> list[str]:
     """Every fixed sentence the instructor can say, for preparing the cache before going offline."""
+    if language == "ar":  # in the car the instructor speaks the Emirati lines
+        from .speech import all_sentences as spoken
+        return spoken(gender == "female")
     from .messages import MESSAGES
     from .training.curriculum import STAGES
     from .training.trainer import PROMPTS
 
-    i = 0 if language == "ar" else 1
-    out = list(MESSAGES.get(language, MESSAGES["en"]).values())
-    out += [v[i] for v in PROMPTS.values()]
+    out = list(MESSAGES["en"].values()) + [v[1] for v in PROMPTS.values()]
     for s in STAGES:
-        out += [s.briefing_ar if i == 0 else s.briefing_en, s.reminder_ar if i == 0 else s.reminder_en]
-    if language == "ar":  # what is actually spoken in the car, in the Emirati dialect
-        from .speech import all_sentences as spoken
-        out += spoken()
+        out += [s.briefing_en, s.reminder_en]
     return [t for t in dict.fromkeys(out) if t]
 
 
-def prepare(language: str = "ar") -> tuple[int, int]:
-    sentences = all_sentences(language)
-    ok = sum(1 for t in sentences if synth(t, language))
+def prepare(language: str = "ar", gender: str = "male") -> tuple[int, int]:
+    sentences = all_sentences(language, gender)
+    ok = sum(1 for t in sentences if synth(t, language, gender=gender))
     return ok, len(sentences)
 
 
-def add_voice_track(video: str, lines: list[tuple[float, str, bool]], language: str = "ar") -> bool:
+def add_voice_track(video: str, lines: list[tuple[float, str, bool]], language: str = "ar",
+                    gender: str = "male") -> bool:
     """Mix the spoken corrections and cues into the lesson video, each at its moment.
     lines: (seconds, text, urgent). A line that would talk over the previous one is skipped,
     unless it is urgent and the previous one was not."""
@@ -128,7 +196,7 @@ def add_voice_track(video: str, lines: list[tuple[float, str, bool]], language: 
 
     clips, busy_until, last_urgent = [], -1.0, False
     for t, text, urgent in sorted(lines, key=lambda x: x[0]):
-        path = synth(text, language)
+        path = synth(text, language, gender=gender)
         if not path:
             return False
         if t < busy_until and not (urgent and not last_urgent):

@@ -102,3 +102,16 @@ def test_first_lesson_sets_the_level_and_speech_is_emirati():
     assert speech.greeting("basics", "سالم").startswith("هلا والله يا سالم")
     assert "المخرج الثاني" in speech.maneuver(Maneuver(0, 0, 0, "roundabout", exit_no=2, lane="right"), 300)
     assert speech.maneuver(Maneuver(0, 0, 0, "lane_change", "left")) == "حوّل على الحارة اليسار."
+
+
+def test_a_female_learner_is_spoken_to_as_one():
+    from aistructor import speech
+    from aistructor.navigation.planner import Maneuver
+    from aistructor.types import Event, EventType, Severity
+
+    assert "حيّاج" in speech.greeting("basics", "مريم", female=True)
+    assert "حيّاك" in speech.greeting("basics", "سالم")
+    e = Event(EventType.LANE_DEPARTURE, Severity.DANGER, 1.0, 1.5, {})
+    assert speech.event_line(e, True) == "رجّعي حارتج! إنتي على الخط"
+    assert speech.maneuver(Maneuver(0, 0, 0, "turn", "right"), 300, female=True) == "بعد 300 متر، لفّي اليمين."
+    assert len(speech.all_sentences(True)) == len(speech.all_sentences(False))
