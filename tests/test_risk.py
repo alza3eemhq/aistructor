@@ -158,3 +158,51 @@ def test_compose_adds_tiles_without_resizing_road():
     road = np.zeros((720, 1280, 3), np.uint8)
     out = compose(road, {"rear": np.full((480, 640, 3), 255, np.uint8)})
     assert out.shape == road.shape and out[20, 1200].sum() > 0
+
+
+def _face(nose_x, l_ear_x=360, r_ear_x=280, ears=(1, 1)):
+    import numpy as np
+    kp = np.zeros((17, 3))
+    kp[0] = (nose_x, 200, 0.9)                       # nose
+    kp[1], kp[2] = (335, 190, 0.9), (305, 190, 0.9)  # eyes
+    kp[3] = (l_ear_x, 200, 0.9 * ears[0])            # driver's left ear: image right
+    kp[4] = (r_ear_x, 200, 0.9 * ears[1])            # driver's right ear: image left
+    return kp
+
+
+def test_head_yaw_direction():
+    from aistructor.perception.cabin import head_yaw
+    assert abs(head_yaw(_face(320))) < 0.01            # facing the camera
+    assert head_yaw(_face(290)) > 0.3                  # nose toward image left = driver's right
+    assert head_yaw(_face(350)) < -0.3                 # driver's left
+    assert head_yaw(_face(300, ears=(1, 0))) > 0.3     # right ear hidden behind the head: turned right
+
+
+def test_glance_against_learned_baseline():
+    from aistructor.perception.cabin import HeadTracker
+    h = HeadTracker.__new__(HeadTracker)  # no model needed for the logic
+    from collections import deque
+    h.glance_threshold, h.baseline_s, h._yaws = 0.25, 10.0, deque()
+    h.last_check = {"left": float("-inf"), "right": float("-inf")}
+    for i in range(30):  # driver looks at the road with the head a little to the left of the camera
+        assert h.update_from_keypoints(_face(330), i * 0.1) == "forward"
+    assert h.update_from_keypoints(_face(295), 3.1) == "right"
+    assert h.last_check["right"] == 3.1
+
+
+def test_move_without_glance_fails_and_with_glance_passes():
+    from aistructor.coach import Coach
+    from aistructor.perception.cabin import HeadTracker
+    from collections import deque
+    coach = Coach.__new__(Coach)
+    coach.config, coach._move_start = C, {}
+    coach.head = HeadTracker.__new__(HeadTracker)
+    coach.head.last_check = {"left": float("-inf"), "right": float("-inf")}
+    assert coach._unchecked_move(0.1, 1.0) is None
+    assert coach._unchecked_move(0.7, 2.0) == "right"      # moved right, never looked right
+    coach._unchecked_move(0.0, 3.0)                        # back in lane
+    coach.head.last_check["right"] = 9.0                   # looked right
+    assert coach._unchecked_move(0.7, 10.5) is None        # moved within 3 s of the glance
+    p = perception(offset=0.7)
+    p.unchecked_move = "left"
+    assert [x.type for x in evaluate(p, C)] == [EventType.NO_MIRROR_CHECK]

@@ -7,7 +7,7 @@ AIstructor runs as a kit installed in a driving-school car. It is built first fo
 | Part | Where | What it gives the coach |
 | --- | --- | --- |
 | Road camera (`road`) | Rear-view mirror, facing forward | Lanes, roundabouts, the car ahead, following and stopping distance, pedestrians |
-| Cabin camera (`cabin`) | Rear-view mirror, facing the driver | Mirror checks and the shoulder check for the blind spot, most of the instant-fail mistakes (analysis coming next) |
+| Cabin camera (`cabin`) | Rear-view mirror, facing the driver | Mirror checks and the shoulder check for the blind spot, most of the instant-fail mistakes |
 | Rear camera (`rear`) | Back of the car | The car behind |
 | Left front / right front (`left_front`, `right_front`) | Under each side mirror, facing forward | Traffic from the sides at roundabouts and slip roads |
 | Left rear / right rear (`left_rear`, `right_rear`) | Under each side mirror, facing back | Cars in the blind spot; drifting into an occupied side is a fail |
@@ -28,7 +28,7 @@ OBD / CAN ────────┘
 
 - Simulation mode: works today, upload the front camera video (`aistructor sim`)
 - Official mode: works today with live cameras (`aistructor live`)
-- Analysed today: road camera, left and right rear cameras. Recorded and shown: cabin, rear, left and right front
+- Analysed today: road, cabin (head turns: mirror and shoulder checks), left and right rear (blind spots). Recorded and shown: rear, left and right front
 - Vehicle profiles: `generic` and `corolla_2026` (7 cameras); the Corolla numbers still have to be measured on the car
 - Hardware: designed, not built yet
 

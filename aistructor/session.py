@@ -100,6 +100,9 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
     data = report.to_dict()
     data["video"] = "lesson.mp4"
     data["cameras"] = list(sources)
+    if "cabin" in sources:  # mirror and shoulder checks are checked now; indicators still need the car's signals
+        from .messages import NOT_CHECKED
+        data["not_checked"] = NOT_CHECKED.get(report.language, NOT_CHECKED["en"])[2:]
     for group in ("fails", "practice"):
         for ev in data[group]:
             ev["clip"] = clips.get((ev["type"], ev["t_start"]))

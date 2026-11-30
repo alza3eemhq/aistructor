@@ -54,6 +54,8 @@ def draw(frame: np.ndarray, r: FrameResult) -> np.ndarray:
     hud = []
     if p.lanes.offset is not None:
         hud.append(f"lane offset {p.lanes.offset:+.2f}")
+    if p.gaze:
+        hud.append(f"driver looks {p.gaze}")
     for side, busy in sorted(p.blind_spot.items()):
         hud.append(f"{side} blind spot {'BUSY' if busy else 'clear'}")
     if p.speed_kmh is not None:

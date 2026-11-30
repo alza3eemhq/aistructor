@@ -4,7 +4,7 @@ An AI street-driving instructor for the Abu Dhabi road test. It runs as a kit in
 
 The rules come from a street-driving instructor in Al Ain with more than 25 years of training learners for the Abu Dhabi test, so it checks what the examiner checks, the way an instructor would.
 
-> Status: early. Simulation and live modes run today; the in-car kit is designed, not built yet. Cabin camera analysis and OBD-II come next.
+> Status: early. Simulation and live modes run today, with road, cabin and blind-spot analysis; the in-car kit is designed, not built yet. OBD-II comes next.
 
 ## What it sees
 
@@ -16,6 +16,7 @@ The rules come from a street-driving instructor in Al Ain with more than 25 year
 | Drifting out of the lane | Lane lines from colour, edges and Hough lines, and where the camera sits between them. On the line counts as losing lane control |
 | Pedestrian in your path | Person detected in front of the car |
 | Unsafe lane change | Drifting toward a side while the rear-facing side camera sees a car in that blind spot |
+| No mirror and shoulder check | The cabin camera tracks the driver's head with a pose model; moving toward a side without a glance to that side in the 3 seconds before fails |
 
 Detection and tracking use [YOLO](https://github.com/ultralytics/ultralytics) with ByteTrack. Each frame's findings go through a small event engine that waits until a situation lasts long enough, keeps it open through brief gaps, and stays quiet for a few seconds after speaking, so the coach does not nag.
 
@@ -25,7 +26,7 @@ The Abu Dhabi road test has no points: you pass or you fail. So does the report.
 
 - **Fail**: a mistake that fails the test, such as losing lane control or closing in on the car ahead
 - **Practice**: something to work on before the test
-- **Not checked**: mirror checks, the shoulder check for the blind spot and indicators. Most instant fails are about where you look, and a road camera cannot see that, so the report says so instead of passing them. The cabin camera that will check these is part of the kit; its analysis comes next.
+- **Not checked**: what the cameras in use cannot see, listed instead of passed. With the cabin camera, mirror and shoulder checks are checked; indicators need the car's own signals (OBD-II, next).
 
 Yard skills (reversing and parking) are taught inside the driving school, so AIstructor covers the street.
 
@@ -75,6 +76,12 @@ Official mode, live cameras (USB index or stream URL). Press q to finish the les
 aistructor live --cam road=0 --cam cabin=1 --cam right_rear=rtsp://192.168.1.20/stream
 ```
 
+Try the cabin camera on a laptop webcam: turn your head and watch it count the glances.
+
+```bash
+aistructor cabin-test
+```
+
 From Python:
 
 ```python
@@ -96,7 +103,7 @@ Every threshold lives in `CoachConfig`, and every rule is a plain function, so y
 
 ```
 aistructor/
-  perception/   detector (YOLO + tracking), lanes, lead vehicle, blind spots
+  perception/   detector (YOLO + tracking), lanes, lead vehicle, blind spots, driver's head
   risk/         rules and the event engine
   messages.py   what the coach says, Arabic and English
   render.py     overlay drawing

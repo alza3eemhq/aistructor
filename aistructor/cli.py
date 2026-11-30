@@ -3,6 +3,7 @@
     aistructor sim                                   simulation: upload videos in the browser
     aistructor analyze road.mp4 [--cam left_rear=l.mp4 ...]   simulation from the command line
     aistructor live --cam road=0 --cam cabin=1 ...   official: live cameras in the car
+    aistructor cabin-test                            try the cabin camera on the laptop webcam
 """
 from __future__ import annotations
 
@@ -65,6 +66,9 @@ def main(argv=None) -> int:
     a.add_argument("--hfov", type=float, help="override the road camera's field of view, degrees")
     common(a)
 
+    ct = sub.add_parser("cabin-test", help="try the cabin camera on a webcam: turn your head and watch it")
+    ct.add_argument("--cam", default="0", help="camera index or URL (default 0, the laptop camera)")
+
     lv = sub.add_parser("live", help="official mode: live cameras in the car (q to finish the lesson)")
     lv.add_argument("--cam", action="append", required=True,
                     help="camera as role=index or role=url, e.g. road=0 or right_rear=rtsp://...")
@@ -73,6 +77,11 @@ def main(argv=None) -> int:
 
     args = ap.parse_args(argv)
     from .session import run_session
+
+    if args.cmd == "cabin-test":
+        from .cabin_test import run
+        run(parse_source(args.cam))
+        return 0
 
     if args.cmd == "sim":
         from .sim import main as sim_main

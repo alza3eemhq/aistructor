@@ -27,6 +27,7 @@ class EventType(str, Enum):
     PEDESTRIAN_AHEAD = "pedestrian_ahead"
     STOPPED_TOO_CLOSE = "stopped_too_close"
     UNSAFE_LANE_CHANGE = "unsafe_lane_change"
+    NO_MIRROR_CHECK = "no_mirror_check"
 
 
 @dataclass
@@ -81,6 +82,10 @@ class Perception:
     # From the side cameras: {"left": True} means a vehicle is in the left blind spot.
     # Empty when the car has no side cameras.
     blind_spot: dict = field(default_factory=dict)
+    # From the cabin camera: where the driver looks now ("left", "right", "forward")
+    # and the side of a move into another lane that had no mirror and shoulder check.
+    gaze: Optional[str] = None
+    unchecked_move: Optional[str] = None
 
 
 @dataclass

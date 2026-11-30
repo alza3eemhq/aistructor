@@ -11,6 +11,7 @@ MESSAGES = {
         (EventType.FOLLOWING_TOO_CLOSE, Severity.WARN): "اترك مسافة أكبر بينك وبين السيارة الأمامية",
         (EventType.LANE_DEPARTURE, Severity.WARN): "انتبه، أنت تخرج من المسار",
         (EventType.LANE_DEPARTURE, Severity.DANGER): "عد إلى مسارك! أنت على خط المسار",
+        (EventType.NO_MIRROR_CHECK, Severity.DANGER): "لم تنظر في المرآة وتلتفت إلى النقطة العمياء قبل التحرّك",
         (EventType.UNSAFE_LANE_CHANGE, Severity.DANGER): "توقّف! توجد سيارة في النقطة العمياء",
         (EventType.STOPPED_TOO_CLOSE, Severity.WARN): "توقّفت قريبًا جدًّا، يجب أن ترى عجلات السيارة الأمامية وجزءًا من الأرض",
         (EventType.PEDESTRIAN_AHEAD, Severity.DANGER): "انتبه، يوجد مشاة أمامك",
@@ -22,6 +23,7 @@ MESSAGES = {
         (EventType.FOLLOWING_TOO_CLOSE, Severity.WARN): "Leave more space to the car ahead",
         (EventType.LANE_DEPARTURE, Severity.WARN): "Careful, you're drifting out of your lane",
         (EventType.LANE_DEPARTURE, Severity.DANGER): "Back to your lane! You're on the line",
+        (EventType.NO_MIRROR_CHECK, Severity.DANGER): "You moved without checking your mirror and blind spot",
         (EventType.UNSAFE_LANE_CHANGE, Severity.DANGER): "Stop! There's a car in your blind spot",
         (EventType.STOPPED_TOO_CLOSE, Severity.WARN): "Stopped too close: you should see the tyres of the car ahead and a bit of road",
         (EventType.PEDESTRIAN_AHEAD, Severity.DANGER): "Watch out, pedestrian ahead",
@@ -35,6 +37,7 @@ SHORT_LABEL = {
     EventType.PEDESTRIAN_AHEAD: "PEDESTRIAN",
     EventType.STOPPED_TOO_CLOSE: "STOP GAP",
     EventType.UNSAFE_LANE_CHANGE: "BLIND SPOT",
+    EventType.NO_MIRROR_CHECK: "NO CHECK",
 }
 
 VERDICT = {

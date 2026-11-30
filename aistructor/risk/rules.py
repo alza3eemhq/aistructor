@@ -61,6 +61,13 @@ def unsafe_lane_change(p: Perception, c: CoachConfig) -> Optional[Condition]:
     return Condition(EventType.UNSAFE_LANE_CHANGE, Severity.DANGER, {"side": side, "offset": round(off, 2)})
 
 
+def no_mirror_check(p: Perception, c: CoachConfig) -> Optional[Condition]:
+    """Moving toward a side without first checking the mirror and the blind spot on that side."""
+    if not p.unchecked_move:
+        return None
+    return Condition(EventType.NO_MIRROR_CHECK, Severity.DANGER, {"side": p.unchecked_move})
+
+
 def stopped_too_close(p: Perception, c: CoachConfig) -> Optional[Condition]:
     """Stopped behind a car, you should still see its tyres and a bit of the road."""
     if not p.lead or p.lead.ground_gap is None:
@@ -87,7 +94,7 @@ def pedestrian_ahead(p: Perception, c: CoachConfig) -> Optional[Condition]:
 
 
 DEFAULT_RULES: list[Rule] = [collision_risk, following_too_close, stopped_too_close,
-                             lane_departure, unsafe_lane_change, pedestrian_ahead]
+                             lane_departure, unsafe_lane_change, no_mirror_check, pedestrian_ahead]
 
 
 def evaluate(p: Perception, c: CoachConfig, rules: list[Rule] = DEFAULT_RULES) -> list[Condition]:
@@ -96,6 +103,6 @@ def evaluate(p: Perception, c: CoachConfig, rules: list[Rule] = DEFAULT_RULES) -
     types = {x.type for x in out}
     if EventType.COLLISION_RISK in types or EventType.STOPPED_TOO_CLOSE in types:
         out = [x for x in out if x.type != EventType.FOLLOWING_TOO_CLOSE]
-    if EventType.UNSAFE_LANE_CHANGE in {x.type for x in out}:  # the stronger, more specific message
+    if {EventType.UNSAFE_LANE_CHANGE, EventType.NO_MIRROR_CHECK} & {x.type for x in out}:  # more specific
         out = [x for x in out if x.type != EventType.LANE_DEPARTURE]
     return out

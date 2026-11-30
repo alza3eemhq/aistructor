@@ -40,6 +40,12 @@ class CoachConfig:
     # Side cameras: a vehicle this tall (share of frame height) is in the blind spot
     blind_spot_min_height: float = 0.25
 
+    # Cabin camera: a head turn this far past the driver's usual pose counts as a glance
+    glance_threshold: float = 0.25
+    # a move toward a side must follow a glance to that side within this many seconds
+    mirror_check_window_s: float = 3.0
+    pose_model: str = "yolo11n-pose.pt"
+
     # Pedestrians
     pedestrian_min_height: float = 0.12  # share of frame height before we warn
 

@@ -7,7 +7,7 @@ import numpy as np
 
 from .config import CoachConfig
 from .messages import message_for
-from .perception import BlindSpotMonitor, HoughLaneDetector, LeadTracker, YoloDetector
+from .perception import BlindSpotMonitor, HeadTracker, HoughLaneDetector, LeadTracker, YoloDetector
 from .report import TripReport
 from .risk import DEFAULT_RULES, EventEngine, evaluate
 from .types import Event, FrameResult, Perception
@@ -29,6 +29,8 @@ class Coach:
         self.lanes = lane_detector or HoughLaneDetector(smoothing=c.lane_smoothing)
         self.lead = LeadTracker(c.camera_hfov_deg, c.vehicle_height_m, c.corridor_width, c.ttc_history_s, c.hood_line)
         self.blind_spots = BlindSpotMonitor(self.detector, c.blind_spot_min_height)
+        self.head: Optional[HeadTracker] = None  # created when a cabin camera frame first arrives
+        self._move_start: dict[str, float] = {}
         self.rules = rules or DEFAULT_RULES
         self.engine = EventEngine(c)
         self._last_t = 0.0
@@ -46,8 +48,31 @@ class Coach:
             f = (extra or {}).get(f"{side}_rear")
             if f is not None:
                 blind[side] = self.blind_spots.occupied(f)
+        gaze = unchecked = None
+        cabin = (extra or {}).get("cabin")
+        if cabin is not None:
+            if self.head is None:
+                c = self.config
+                self.head = HeadTracker(c.pose_model, c.device, c.image_size, c.glance_threshold)
+            gaze = self.head.update(cabin, t)
+            unchecked = self._unchecked_move(lanes.offset, t)
         return Perception(t=t, frame_size=(w, h), detections=detections, lanes=lanes, lead=lead,
-                          speed_kmh=speed_kmh, blind_spot=blind)
+                          speed_kmh=speed_kmh, blind_spot=blind, gaze=gaze, unchecked_move=unchecked)
+
+    def _unchecked_move(self, offset: Optional[float], t: float) -> Optional[str]:
+        """Side of a move toward another lane with no glance to that side shortly before it started."""
+        c = self.config
+        side = None
+        if offset is not None and abs(offset) >= c.lane_offset_warn:
+            side = "right" if offset > 0 else "left"
+        for s in list(self._move_start):
+            if s != side:
+                del self._move_start[s]
+        if side is None:
+            return None
+        start = self._move_start.setdefault(side, t)
+        checked = self.head.last_check[side] >= start - c.mirror_check_window_s
+        return None if checked else side
 
     def process(self, frame: np.ndarray, t: float, speed_kmh: Optional[float] = None,
                 extra: Optional[dict] = None) -> FrameResult:
