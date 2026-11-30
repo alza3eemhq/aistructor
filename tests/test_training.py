@@ -84,3 +84,21 @@ def test_trainer_names_the_exact_sign():
     tr = Trainer(stage("roundabouts"), "ar")
     cues = tr.update(_frame(3, signs=[SignSighting("warning", (0, 0, 10, 10), 0.05, code=37)]))
     assert cues and cues[0].key == "sign_37" and "دوّار" in cues[0].text and "أفسح" in cues[0].text
+
+
+def test_first_lesson_sets_the_level_and_speech_is_emirati():
+    from aistructor import speech
+    from aistructor.navigation.planner import Maneuver
+    from aistructor.training.feedback import apply_to_student
+    from aistructor.training.student import Student
+
+    class R:
+        duration_s, ready, fails, practice = 600, True, [], []
+    st = Student("x", "x")
+    fb = {"skills": {"lane": {"lesson_score": 1.0}}, "stage": {"number": 1, "passed": True},
+          "next_lesson": {"stage": 2}}
+    apply_to_student(st, R(), fb, ["road"])
+    assert st.mastery["lane"] == 1.0  # a clean first lesson is not shown as 40%
+    assert speech.greeting("basics", "سالم").startswith("هلا والله يا سالم")
+    assert "المخرج الثاني" in speech.maneuver(Maneuver(0, 0, 0, "roundabout", exit_no=2, lane="right"), 300)
+    assert speech.maneuver(Maneuver(0, 0, 0, "lane_change", "left")) == "حوّل على الحارة اليسار."

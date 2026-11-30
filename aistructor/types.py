@@ -32,6 +32,7 @@ class EventType(str, Enum):
     YELLOW_LIGHT = "yellow_light"
     STOP_SIGN = "stop_sign"
     SOLID_LINE = "solid_line"
+    INSTRUCTION_NOT_FOLLOWED = "instruction_not_followed"
 
 
 @dataclass

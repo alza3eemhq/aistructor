@@ -35,7 +35,12 @@ class Coach:
         self._checked_move: Optional[str] = None
         self.signals = SignalReader()
         self.sign_spotter = SignSpotter()
-        self.sign_id = SignIdentifier(c.signs_dir)
+        try:
+            self.sign_id = SignIdentifier(c.signs_dir)
+        except Exception as e:  # never let sign naming stop a lesson; groups still work
+            import sys
+            print(f"sign names unavailable ({type(e).__name__}: {e})", file=sys.stderr)
+            self.sign_id = SignIdentifier("")
         self.motion = MotionEstimator(c.hood_line, c.moving_threshold)
         self._stop_seen: Optional[float] = None    # when a close stop sign was first seen
         self._stop_last: float = 0.0               # when it was last seen
@@ -82,7 +87,10 @@ class Coach:
         if self.sign_id.ready:
             for s in out:
                 x1, y1, x2, y2 = (int(v) for v in s.box)
-                hit = self.sign_id.identify(frame[y1:y2, x1:x2], s.group)
+                try:
+                    hit = self.sign_id.identify(frame[y1:y2, x1:x2], s.group)
+                except Exception:
+                    hit = None
                 if hit:
                     s.code, s.score = hit
         return out

@@ -108,6 +108,9 @@ def all_sentences(language: str = "ar") -> list[str]:
     out += [v[i] for v in PROMPTS.values()]
     for s in STAGES:
         out += [s.briefing_ar if i == 0 else s.briefing_en, s.reminder_ar if i == 0 else s.reminder_en]
+    if language == "ar":  # what is actually spoken in the car, in the Emirati dialect
+        from .speech import all_sentences as spoken
+        out += spoken()
     return [t for t in dict.fromkeys(out) if t]
 
 

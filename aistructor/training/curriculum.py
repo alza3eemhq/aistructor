@@ -29,6 +29,7 @@ SKILLS = {s.key: s for s in [
     Skill("signals", "الإشارات الضوئية وإشارة قف", "Traffic lights and stop signs"),
     Skill("hazards", "المشاة والمخاطر", "Pedestrians and hazards"),
     Skill("roundabouts", "الدوّارات", "Roundabouts", needs="instructor"),
+    Skill("instructions", "تنفيذ تعليمات المدرّب", "Following the instructor"),
 ]}
 
 SKILL_OF = {
@@ -42,6 +43,7 @@ SKILL_OF = {
     EventType.YELLOW_LIGHT: "signals",
     EventType.STOP_SIGN: "signals",
     EventType.SOLID_LINE: "lane",
+    EventType.INSTRUCTION_NOT_FOLLOWED: "instructions",
     EventType.PEDESTRIAN_AHEAD: "hazards",
 }
 
@@ -137,6 +139,11 @@ TIPS = {
         "خطّط مسبقًا واختر مسارك قبل أن يبدأ الخط المتّصل؛ لا تغيّر المسار إلا حيث يكون الخط متقطّعًا.",
         "You crossed a solid line between lanes. Changing lane over a solid line is prohibited and fails the test.",
         "Plan ahead and pick your lane before the solid line starts; change lane only where the line is dashed."),
+    EventType.INSTRUCTION_NOT_FOLLOWED: (
+        "لم تنفّذ تعليمة المدرّب في وقتها.",
+        "استمع للتعليمة جيدًا، وابدأ بالتحضير لها فور سماعها: المرآة ثم الإشارة ثم التنفيذ في المكان المناسب.",
+        "You did not carry out the instructor's instruction in time.",
+        "Listen for the instruction and start preparing as soon as you hear it: mirror, signal, then carry it out at the right place."),
     EventType.RED_LIGHT: (
         "تقدّمت والإشارة حمراء. هذا خطأ يؤدّي إلى الرسوب.",
         "خفّف السرعة عند الاقتراب من كل إشارة، وكن مستعدًّا للتوقّف قبل الخط.",

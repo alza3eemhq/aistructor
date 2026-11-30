@@ -81,6 +81,8 @@ def main(argv=None) -> int:
     a.add_argument("--stride", type=int, default=1, help="analyse every Nth frame")
     a.add_argument("--hfov", type=float, help="override the road camera's field of view, degrees")
     a.add_argument("--voice", action="store_true", help="add the instructor's voice to the lesson video")
+    a.add_argument("--route", help="route.json planned by `aistructor route`")
+    a.add_argument("--gpx", help="GPS track recorded with the video (.gpx)")
     common(a)
 
     ct = sub.add_parser("cabin-test", help="try the cabin camera on a webcam: turn your head and watch it")
@@ -91,6 +93,18 @@ def main(argv=None) -> int:
                     help="camera as role=index or role=url, e.g. road=0 or right_rear=rtsp://...")
     lv.add_argument("--no-window", action="store_true", help="do not show the live view")
     lv.add_argument("--no-voice", action="store_true", help="text only, no spoken instructor")
+    lv.add_argument("--route", help="route.json planned by `aistructor route`")
+    lv.add_argument("--gps", help="GPS receiver port, e.g. COM3 or /dev/ttyUSB0")
+
+    rt = sub.add_parser("route", help="the instructor plans the lesson route")
+    rt.add_argument("--start", required=True, help="lat,lon of the meeting point, e.g. 24.2075,55.7447")
+    rt.add_argument("--end", help="lat,lon where the learner gets out; leave out to come back to the meeting point")
+    rt.add_argument("--stage", type=int, default=6, help="curriculum stage 1-7 the route trains")
+    rt.add_argument("--minutes", type=float, default=40)
+    rt.add_argument("--radius", type=int, default=2500, help="map radius around the meeting point, metres")
+    rt.add_argument("--out", default="route.json")
+    rt.add_argument("--lang", default="ar", choices=["ar", "en"])
+    rt.add_argument("--seed", type=int)
 
     vt = sub.add_parser("voice-test", help="hear the instructor's voice")
     vt.add_argument("--lang", default="ar", choices=["ar", "en"])
@@ -120,6 +134,34 @@ def main(argv=None) -> int:
         print(f"ready offline: {ok} of {n} sentences")
         return 0 if ok == n else 1
 
+    if args.cmd == "route":
+        from .navigation import plan, route_map_html
+        from .navigation.osm import load_graph
+        from .training import stage
+        from .navigation import lesson_area
+        a = tuple(float(v) for v in args.start.split(","))
+        b = tuple(float(v) for v in args.end.split(",")) if args.end else None
+        st = stage(args.stage)
+        g = load_graph(*lesson_area(a, b, args.radius))
+        r = plan(g, a, st.key, args.minutes, args.seed, end=b)
+        if r.too_long:
+            print(f"note: the drop-off point is about {r.minutes:.0f} min away, more than the {args.minutes:.0f} min lesson")
+        r.save(args.out)
+        html = os.path.splitext(args.out)[0] + ".html"
+        with open(html, "w", encoding="utf-8") as f:
+            f.write(route_map_html(r))
+        # the Windows console cannot join or right-align Arabic letters: the steps print in English here,
+        # and in Arabic on the map page
+        print(f"{st.en}: {r.length_m / 1000:.1f} km, about {r.minutes:.0f} of {args.minutes:.0f} min, "
+              f"{r.roundabouts} roundabouts, {r.signals} traffic lights, "
+              f"{'back to the meeting point' if r.loop else 'ends at the drop-off point'}")
+        for k, m in enumerate(r.maneuvers, 1):
+            print(f"{k:2d}. {m.text('en')}")
+        print(f"saved: {args.out}, {html} (open the map for the steps in Arabic)")
+        if os.name == "nt":
+            os.startfile(os.path.abspath(html))
+        return 0
+
     if args.cmd == "students":
         from .training import StudentStore, stage
         for s in StudentStore(args.students_dir).list():
@@ -146,7 +188,17 @@ def main(argv=None) -> int:
         from .training import StudentStore
         store = StudentStore(args.students_dir)
         student = store.get(store.make_id(args.student)) or store.create(args.student, args.kind)
-    kw = dict(stage=args.stage, student=student, store=store, on_event=_say, on_cue=_cue)
+    route = gps = None
+    if getattr(args, "route", None):
+        from .navigation import Route
+        route = Route.load(args.route)
+    if getattr(args, "gpx", None):
+        from .navigation import GpxTrack
+        gps = GpxTrack(args.gpx)
+    if getattr(args, "gps", None):
+        from .navigation import NmeaGps
+        gps = NmeaGps(args.gps)
+    kw = dict(stage=args.stage, student=student, store=store, on_event=_say, on_cue=_cue, route=route, gps=gps)
     if args.cmd == "analyze":
         sources = {"road": args.video, **_cams(args.cam)}
         rep = run_session(sources, _config(args), out_dir=out_dir, stride=args.stride, voice=args.voice, **kw)

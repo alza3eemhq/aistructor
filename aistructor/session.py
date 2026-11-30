@@ -56,7 +56,7 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
                 on_event: Optional[Callable[[Event], None]] = None,
                 on_cue: Optional[Callable] = None,
                 stage=None, student=None, store=None, instructor_marks: Optional[list] = None,
-                voice: bool = False,
+                voice: bool = False, route=None, gps=None,
                 on_frame: Optional[Callable[[np.ndarray, float], None]] = None,
                 on_progress: Optional[Callable[[float], None]] = None,
                 max_seconds: Optional[float] = None) -> TripReport:
@@ -73,25 +73,33 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
     lang = coach.config.language
     lesson_stage = get_stage(stage if stage is not None else (student.stage if student else 1))
     trainer = Trainer(lesson_stage, lang, config=coach.config)
+    trainer.name = student.name if student else None
+    from . import speech
     quiet = lesson_stage.key == "mock_test"  # like the real examiner: no corrections while driving
     spoken: list = []  # (t, text, urgent) for the voice track
     speaker = None
-    if voice and live and not quiet:
+    if voice and live:  # in the mock test only directions are spoken, like the examiner
         from .voice import Speaker
         speaker = Speaker(lang)
+    from .navigation import Instructor
+    instructor = Instructor(route, lesson_stage.key, lang, coach.config)
 
     def _cue(c):
-        spoken.append((c.t, c.text, False))
+        if quiet and c.kind != "command" and c.kind != "brief":
+            return
+        line = c.say or c.text  # spoken in the Emirati dialect; the written text stays Fusha
+        spoken.append((c.t, line, c.kind == "command"))
         if speaker:
-            speaker.say(c.text)
+            speaker.say(line)
         if on_cue:
             on_cue(c)
 
     def _event(e):
         if not quiet:
-            spoken.append((e.t_start, e.message, True))
+            line = (speech.event_line(e) if lang == "ar" else None) or e.message
+            spoken.append((e.t_start, line, True))
             if speaker:
-                speaker.say(e.message, urgent=True)
+                speaker.say(line, urgent=True)
         if on_event:
             on_event(e)
 
@@ -106,7 +114,16 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
             if on_progress and total_s:
                 on_progress(min(t / total_s, 1.0))
             road = frames.pop("road")
-            r = coach.process(road, t, extra=frames)
+            pos = gps.position(t) if gps else None
+            speed = gps.speed_kmh(t) if gps else None
+            r = coach.process(road, t, speed_kmh=speed, extra=frames)
+            cues, extra_events = instructor.update(r.perception, t, pos,
+                                                   coach.head.last_check if coach.head else None)
+            for e in extra_events:  # instructions not carried out, and moving off without looking
+                coach.engine.history.append(e)
+                _event(e)
+            for c in cues:
+                _cue(c)
             for e in r.started:
                 _event(e)
             for cue in trainer.update(r):
@@ -127,13 +144,21 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
     if writer:
         writer.release()
         _to_h264(video_path)
-        if voice and spoken:
-            from .voice import add_voice_track
-            add_voice_track(video_path, spoken, lang)
     if show:
         cv2.destroyAllWindows()
 
     report = coach.report()
+    if lang == "ar":  # the instructor says goodbye at the end of the lesson
+        bye = speech.goodbye(report.ready, trainer.name)
+        if speaker:
+            speaker.say(bye)
+        if voice and writer:
+            from .voice import synth, wav_seconds
+            path = synth(bye, lang)
+            spoken.append((max(0.0, report.duration_s - (wav_seconds(path) if path else 6.0) - 0.5), bye, True))
+    if writer and voice and spoken:
+        from .voice import add_voice_track
+        add_voice_track(video_path, spoken, lang)
     clips = cut_clips(video_path, report.events, os.path.join(out_dir, "clips"), report.duration_s)
     data = report.to_dict()
     data["video"] = "lesson.mp4"
@@ -145,8 +170,12 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
         for ev in data[group]:
             ev["clip"] = clips.get((ev["type"], ev["t_start"]))
     cams = list(sources)
-    fb = lesson_feedback(report, lesson_stage, trainer.cues, cams, lang, student, instructor_marks)
+    marks = list(instructor_marks or [])
+    if any(g["kind"] == "roundabout" for g in instructor.given):  # the route took the learner through roundabouts
+        marks.append("roundabouts")
+    fb = lesson_feedback(report, lesson_stage, trainer.cues, cams, lang, student, marks)
     data["training"] = fb
+    data["instructor"] = instructor.summary()
     if student is not None:
         apply_to_student(student, report, fb, cams)
         if store is not None:

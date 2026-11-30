@@ -23,6 +23,22 @@ The rules come from a street-driving instructor in Al Ain with more than 25 year
 
 Detection and tracking use [YOLO](https://github.com/ultralytics/ultralytics) with ByteTrack. Each frame's findings go through a small event engine that waits until a situation lasts long enough, keeps it open through brief gaps, and stays quiet for a few seconds after speaking, so the coach does not nag.
 
+## The instructor is in charge
+
+Like a real instructor or examiner, AIstructor makes every decision and the learner carries it out:
+
+- **It plans the lesson**: the instructor sets the meeting point, the lesson length and where the learner gets out (the same place or another one). The route fits that time at a learner's pace, counting the wait at lights and roundabouts, and on the way collects what the stage needs (roundabouts for the roundabout stage, traffic lights for junctions, multi-lane roads for lane changes, quiet streets for the basics), from OpenStreetMap. No U-turns at junctions; a full lap of a roundabout is allowed.
+- **It gives directions**: "In 300 metres, at the roundabout take the second exit", then again at the spot, with the lane to take.
+- **It gives tasks**: move into the left lane, pull over on the right, move off.
+- **It checks every instruction**: carried out or not, and carried out safely (mirror and shoulder check, no solid line). Leaving the route is noticed and the learner is guided back.
+
+```bash
+aistructor route --start 24.2075,55.7447 --stage 5 --minutes 60     # meet and finish at the same place
+aistructor route --start 24.2075,55.7447 --end 24.2210,55.7620 --minutes 60   # drop the learner somewhere else
+aistructor live --cam road=0 --cam cabin=1 --gps COM3 --route route.json
+aistructor analyze front.mp4 --route route.json --gpx track.gpx    # simulation with a recorded GPS track
+```
+
 ## An instructor, not just a camera
 
 AIstructor teaches. It follows a curriculum built from an Al Ain street instructor's way of teaching, keeps a record for every learner, and talks during the lesson like an instructor would:
@@ -147,6 +163,7 @@ aistructor/
   sim.py        simulation page in the browser
   training/     curriculum, learner records, the instructor's cues, lesson feedback
   voice.py      the instructor's voice
+  navigation/   maps, route planning, directions and tasks, GPS
   coach.py      the pipeline
 ```
 

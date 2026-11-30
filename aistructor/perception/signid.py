@@ -58,6 +58,31 @@ SHAPE_OF = {"warning": "triangle", "give_way": "triangle", "prohibition": "circl
             "stop": "circle"}
 
 
+def hog(gray: np.ndarray, cell: int = 8, bins: int = 9) -> np.ndarray:
+    """Histogram of oriented gradients in plain numpy (cells of 8 px, blocks of 2x2 cells),
+    so it works with any OpenCV build."""
+    g = gray.astype(np.float32)
+    gx = np.zeros_like(g)
+    gy = np.zeros_like(g)
+    gx[:, 1:-1] = g[:, 2:] - g[:, :-2]
+    gy[1:-1, :] = g[2:, :] - g[:-2, :]
+    mag = np.hypot(gx, gy)
+    ang = (np.degrees(np.arctan2(gy, gx)) + 180.0) % 180.0
+    ny, nx = g.shape[0] // cell, g.shape[1] // cell
+    b = np.minimum((ang / (180.0 / bins)).astype(int), bins - 1)
+    hist = np.zeros((ny, nx, bins), np.float32)
+    for i in range(ny):
+        for j in range(nx):
+            sl = (slice(i * cell, (i + 1) * cell), slice(j * cell, (j + 1) * cell))
+            hist[i, j] = np.bincount(b[sl].ravel(), weights=mag[sl].ravel(), minlength=bins)
+    blocks = []
+    for i in range(ny - 1):
+        for j in range(nx - 1):
+            v = hist[i:i + 2, j:j + 2].ravel()
+            blocks.append(v / (np.linalg.norm(v) + 1e-6))
+    return np.concatenate(blocks)
+
+
 def features(img: np.ndarray, shape: str = "circle") -> np.ndarray:
     """The sign's symbol: its gradients (HOG) and a tiny grey thumbnail, both normalised."""
     import cv2
@@ -65,10 +90,10 @@ def features(img: np.ndarray, shape: str = "circle") -> np.ndarray:
     im = cv2.resize(img, (96, 96), interpolation=cv2.INTER_AREA)
     x0, y0, x1, y1 = (int(v * 96) for v in SYMBOL_BOX[shape])
     gray = cv2.cvtColor(cv2.resize(im[y0:y1, x0:x1], (SIZE, SIZE), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
-    hog = cv2.HOGDescriptor((SIZE, SIZE), (16, 16), (8, 8), (8, 8), 9).compute(gray).ravel()
+    h = hog(gray)
     thumb = cv2.resize(gray, (12, 12), interpolation=cv2.INTER_AREA).astype(float).ravel()
     thumb = (thumb - thumb.mean()) / (thumb.std() + 1e-6)
-    f = np.concatenate([hog / (np.linalg.norm(hog) + 1e-6), 0.6 * thumb / (np.linalg.norm(thumb) + 1e-6)])
+    f = np.concatenate([h / (np.linalg.norm(h) + 1e-6), 0.6 * thumb / (np.linalg.norm(thumb) + 1e-6)])
     return f / (np.linalg.norm(f) + 1e-6)
 
 

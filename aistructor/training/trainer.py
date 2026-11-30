@@ -20,6 +20,7 @@ class Cue:
     key: str
     kind: str  # "brief", "prompt", "praise", "reminder"
     text: str
+    say: str = ""  # what is spoken out loud, in the Emirati dialect; the written text stays Fusha
 
     def to_dict(self) -> dict:
         return {"t": round(self.t, 2), "key": self.key, "kind": self.kind, "text": self.text}
@@ -33,6 +34,11 @@ PROMPTS = {
     "praise_amber": ("أحسنت، توقّفت عند الإشارة الصفراء.", "Well done: you stopped on amber."),
     "praise_stop": ("أحسنت، توقّفت توقّفًا تامًّا عند إشارة قف.", "Well done: a full stop at the stop sign."),
 }
+
+
+def _spoken(key: str) -> str:
+    from ..speech import PROMPTS as SPOKEN
+    return SPOKEN.get(key, "")
 
 
 class Trainer:
@@ -51,13 +57,14 @@ class Trainer:
         self._light_waiting: Optional[str] = None  # colour of a close light we were stopped at
         self.seen = {"light": 0, "stop": 0, "checked_moves": 0}
         self.signs_prompted = 0
+        self.name: Optional[str] = None  # the learner's name, for the greeting
 
-    def _say(self, t, key, kind, text, force=False) -> Optional[Cue]:
+    def _say(self, t, key, kind, text, force=False, say: str = "") -> Optional[Cue]:
         if self.quiet and kind != "brief":
             return None
         if not force and (t - self._last.get(key, float("-inf")) < self.cooldown_s or t - self._last_any < self.min_gap_s):
             return None
-        cue = Cue(t, key, kind, text)
+        cue = Cue(t, key, kind, text, say if self.ar else "")
         self.cues.append(cue)
         self._last[key], self._last_any = t, t
         return cue
@@ -67,7 +74,9 @@ class Trainer:
         return ar if self.ar else en
 
     def start(self) -> Cue:
-        return self._say(0.0, "brief", "brief", self.stage.briefing_ar if self.ar else self.stage.briefing_en, force=True)
+        from ..speech import greeting
+        return self._say(0.0, "brief", "brief", self.stage.briefing_ar if self.ar else self.stage.briefing_en, force=True,
+                         say=greeting(self.stage.key, self.name))
 
     def update(self, r: FrameResult) -> list[Cue]:
         p, t, out = r.perception, r.perception.t, []
@@ -81,19 +90,20 @@ class Trainer:
                 self.seen["light"] += 1
             self._last["light"] = t
             if s.light in ("red", "yellow") and s.light_size < self.close and p.moving is not False:
-                out.append(self._say(t, "light_ahead", "prompt", self._pick("light_ahead")))
+                out.append(self._say(t, "light_ahead", "prompt", self._pick("light_ahead"), say=_spoken("light_ahead")))
             if s.light in ("red", "yellow") and s.light_size >= self.close and p.moving is False:
                 self._light_waiting = s.light
         if self._light_waiting and p.moving is True and (not s.light or s.light == "green"):
             out.append(self._say(t, "praise_light", "praise",
-                                 self._pick("praise_red" if self._light_waiting == "red" else "praise_amber")))
+                                 self._pick(k := "praise_red" if self._light_waiting == "red" else "praise_amber"),
+                                 say=_spoken(k)))
             self._light_waiting = None
 
         if s.stop_sign_size >= 0.04:
             if "stop" not in self._last or t - self._last["stop"] > self.cooldown_s:
                 self.seen["stop"] += 1
             self._last["stop"] = t
-            out.append(self._say(t, "stop_ahead", "prompt", self._pick("stop_ahead")))
+            out.append(self._say(t, "stop_ahead", "prompt", self._pick("stop_ahead"), say=_spoken("stop_ahead")))
 
         for sg in p.signs:
             if sg.size < 0.03 or sg.group not in GROUPS:
@@ -111,12 +121,14 @@ class Trainer:
 
         if p.checked_move:
             self.seen["checked_moves"] += 1
-            out.append(self._say(t, "praise_check", "praise", self._pick("praise_check"), force=True))
+            out.append(self._say(t, "praise_check", "praise", self._pick("praise_check"), force=True,
+                                 say=_spoken("praise_check")))
 
         reminder = self.stage.reminder_ar if self.ar else self.stage.reminder_en
         if reminder and t - max(self._last_event_t, self._last.get("reminder", 0.0)) >= self.reminder_every_s:
-            out.append(self._say(t, "reminder", "reminder", reminder))
+            from ..speech import REMINDERS
+            out.append(self._say(t, "reminder", "reminder", reminder, say=REMINDERS.get(self.stage.key, "")))
         return [c for c in out if c]
 
     def praised_stop_sign(self, t: float) -> Optional[Cue]:
-        return self._say(t, "praise_stop", "praise", self._pick("praise_stop"))
+        return self._say(t, "praise_stop", "praise", self._pick("praise_stop"), say=_spoken("praise_stop"))

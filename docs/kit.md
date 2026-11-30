@@ -11,6 +11,7 @@ AIstructor runs as a kit installed in a driving-school car. It is built first fo
 | Rear camera (`rear`) | Back of the car | The car behind |
 | Left front / right front (`left_front`, `right_front`) | Under each side mirror, facing forward | Traffic from the sides at roundabouts and slip roads |
 | Left rear / right rear (`left_rear`, `right_rear`) | Under each side mirror, facing back | Cars in the blind spot; drifting into an occupied side is a fail |
+| GPS receiver (USB) | Dashboard | Where the car is on the planned route, and its speed |
 | OBD-II / CAN reader | Diagnostic port | Real speed; brake and indicators where the car exposes them |
 | On-board computer | Under a seat or in the glovebox | Runs the models live in the car |
 | Screen and speaker | Dashboard | Live Arabic or English feedback, and the end-of-lesson report |

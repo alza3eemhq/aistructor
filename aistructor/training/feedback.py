@@ -128,8 +128,11 @@ def _summary(ar, ready, stage_ok, stage, n_praise, corrections) -> str:
 def apply_to_student(student: Student, report, feedback: dict, cameras: list) -> Student:
     """Record the lesson and move the learner's skills and stage forward."""
     for k, s in feedback["skills"].items():
-        old = student.mastery.get(k, 0.0)
-        student.mastery[k] = round(old + MASTERY_RATE * (s["lesson_score"] - old), 3)
+        old = student.mastery.get(k)
+        if old is None:  # first time this skill is seen: the lesson itself is the starting level
+            student.mastery[k] = round(s["lesson_score"], 3)
+        else:
+            student.mastery[k] = round(old + MASTERY_RATE * (s["lesson_score"] - old), 3)
     st = feedback["stage"]
     stage_key = STAGES[st["number"] - 1].key
     if st["passed"] and stage_key not in student.stages_passed:
