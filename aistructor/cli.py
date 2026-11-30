@@ -1,42 +1,94 @@
-"""Command line: aistructor analyze <video> [--out annotated.mp4] [--report trip.json]"""
+"""Command line.
+
+    aistructor sim                                   simulation: upload videos in the browser
+    aistructor analyze road.mp4 [--cam left_rear=l.mp4 ...]   simulation from the command line
+    aistructor live --cam road=0 --cam cabin=1 ...   official: live cameras in the car
+"""
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import time
 
-from .coach import analyze_video
 from .config import CoachConfig
-from .vehicle import PROFILES, get_profile
+from .rig import parse_source
+from .vehicle import PROFILES, ROLES, get_profile
+
+
+def _cams(pairs: list[str]) -> dict:
+    out = {}
+    for p in pairs or []:
+        if "=" not in p:
+            raise SystemExit(f"--cam needs role=source, got '{p}'. Roles: {', '.join(ROLES)}")
+        role, src = p.split("=", 1)
+        out[role.strip()] = parse_source(src.strip())
+    return out
+
+
+def _config(args) -> CoachConfig:
+    profile = get_profile(args.vehicle)
+    cfg = profile.apply(CoachConfig(language=args.lang))
+    if getattr(args, "hfov", None):
+        cfg.camera_hfov_deg = args.hfov
+    if not profile.measured:
+        print(f"note: '{profile.key}' numbers are not measured on the car yet", file=sys.stderr)
+    return cfg
+
+
+def _say(e):
+    print(f"[{e.t_start:6.1f}s] {e.severity.value:6s} {e.type.value:20s} {e.message}", flush=True)
+
+
+def _finish(rep, out_dir):
+    print(f"\n{rep.verdict} · {len(rep.fails)} fail · {len(rep.practice)} practice · {rep.duration_s:.1f}s")
+    print("not checked yet: " + ", ".join(rep.to_dict()["not_checked"]))
+    print(f"saved: {os.path.join(out_dir, 'report.json')}, lesson.mp4, clips/")
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="aistructor", description="AI street-driving instructor for training cars")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    a = sub.add_parser("analyze", help="analyze a recorded lesson from the road camera")
-    a.add_argument("video")
-    a.add_argument("--out", help="write an annotated video here")
-    a.add_argument("--report", help="write the trip report (JSON) here")
-    a.add_argument("--lang", default="ar", choices=["ar", "en"])
-    a.add_argument("--stride", type=int, default=1, help="process every Nth frame")
-    a.add_argument("--vehicle", default="generic", choices=list(PROFILES), help="vehicle profile for the kit")
-    a.add_argument("--hfov", type=float, help="override the road camera's horizontal field of view, degrees")
+
+    def common(p):
+        p.add_argument("--vehicle", default="corolla_2026", choices=list(PROFILES))
+        p.add_argument("--lang", default="ar", choices=["ar", "en"])
+        p.add_argument("--out-dir", default=None, help="folder for the report, video and clips")
+
+    s = sub.add_parser("sim", help="simulation: open the upload page in the browser")
+    s.add_argument("--port", type=int, default=7860)
+
+    a = sub.add_parser("analyze", help="simulation from recorded videos")
+    a.add_argument("video", help="road camera video")
+    a.add_argument("--cam", action="append", help=f"another camera as role=video. Roles: {', '.join(ROLES[1:])}")
+    a.add_argument("--stride", type=int, default=1, help="analyse every Nth frame")
+    a.add_argument("--hfov", type=float, help="override the road camera's field of view, degrees")
+    common(a)
+
+    lv = sub.add_parser("live", help="official mode: live cameras in the car (q to finish the lesson)")
+    lv.add_argument("--cam", action="append", required=True,
+                    help="camera as role=index or role=url, e.g. road=0 or right_rear=rtsp://...")
+    lv.add_argument("--no-window", action="store_true", help="do not show the live view")
+    common(lv)
+
     args = ap.parse_args(argv)
+    from .session import run_session
 
-    profile = get_profile(args.vehicle)
-    cfg = profile.apply(CoachConfig(language=args.lang))
-    if args.hfov:
-        cfg.camera_hfov_deg = args.hfov
-    if not profile.measured:
-        print(f"note: '{profile.key}' numbers are not measured on the car yet", file=sys.stderr)
+    if args.cmd == "sim":
+        from .sim import main as sim_main
+        sim_main(port=args.port)
+        return 0
 
-    def say(e):
-        print(f"[{e.t_start:6.1f}s] {e.severity.value:6s} {e.type.value:20s} {e.message}", flush=True)
-
-    rep = analyze_video(args.video, cfg, out_path=args.out, stride=args.stride, on_event=say)
-    print(f"\n{rep.verdict} · {len(rep.fails)} fail · {len(rep.practice)} practice · {rep.duration_s:.1f}s")
-    print("not checked by the road camera: " + ", ".join(rep.to_dict()["not_checked"]))
-    if args.report:
-        rep.to_json(args.report)
+    out_dir = args.out_dir or os.path.join("lessons", time.strftime("%Y%m%d-%H%M%S"))
+    if args.cmd == "analyze":
+        sources = {"road": args.video, **_cams(args.cam)}
+        rep = run_session(sources, _config(args), out_dir=out_dir, stride=args.stride, on_event=_say)
+    else:
+        sources = _cams(args.cam)
+        print("lesson started. press q in the window to finish.", flush=True)
+        rep = run_session(sources, _config(args), out_dir=out_dir, live=True,
+                          show=not args.no_window, on_event=_say)
+    _finish(rep, out_dir)
     return 0
 
 

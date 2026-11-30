@@ -16,9 +16,23 @@ from typing import Optional
 from .config import CoachConfig
 
 
+# Every camera position the kit knows about.
+ROLES = ("road", "cabin", "rear", "left_front", "left_rear", "right_front", "right_rear")
+
+ROLE_NAMES = {
+    "road": "Road, at the rear-view mirror facing forward",
+    "cabin": "Cabin, at the rear-view mirror facing the driver",
+    "rear": "Rear of the car",
+    "left_front": "Under the left mirror, facing forward",
+    "left_rear": "Under the left mirror, facing back (left blind spot)",
+    "right_front": "Under the right mirror, facing forward",
+    "right_rear": "Under the right mirror, facing back (right blind spot)",
+}
+
+
 @dataclass(frozen=True)
 class CameraMount:
-    role: str  # "road" (forward), "driver" (cabin, facing the driver), "rear", "left", "right"
+    role: str  # one of ROLES
     hfov_deg: float = 70.0  # horizontal field of view
     height_m: Optional[float] = None  # mounting height above the road
     hood_line: float = 1.0  # where the hood starts, share of frame height (1.0 = not in view)
@@ -54,10 +68,7 @@ GENERIC = VehicleProfile(
 COROLLA_2026 = VehicleProfile(
     key="corolla_2026",
     name="Toyota Corolla 2026 (current Abu Dhabi road test car)",
-    cameras=(
-        CameraMount("road"),     # behind the rear-view mirror, facing forward
-        CameraMount("driver"),   # on the dashboard, facing the driver: mirror and shoulder checks
-    ),
+    cameras=tuple(CameraMount(r) for r in ROLES),  # 7 cameras, see ROLE_NAMES
     signals=("speed", "brake", "indicators"),  # brake and indicators: to confirm on the car
     measured=False,
 )

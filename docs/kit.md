@@ -6,9 +6,11 @@ AIstructor runs as a kit installed in a driving-school car. It is built first fo
 
 | Part | Where | What it gives the coach |
 | --- | --- | --- |
-| Road camera | Behind the rear-view mirror, facing forward | Lanes, roundabouts, the car ahead, following and stopping distance, pedestrians |
-| Driver camera | On the dashboard, facing the driver | Mirror checks and the shoulder check for the blind spot, most of the instant-fail mistakes |
-| Side and rear cameras (later) | Mirrors and rear | Cars in the blind spot during lane changes |
+| Road camera (`road`) | Rear-view mirror, facing forward | Lanes, roundabouts, the car ahead, following and stopping distance, pedestrians |
+| Cabin camera (`cabin`) | Rear-view mirror, facing the driver | Mirror checks and the shoulder check for the blind spot, most of the instant-fail mistakes (analysis coming next) |
+| Rear camera (`rear`) | Back of the car | The car behind |
+| Left front / right front (`left_front`, `right_front`) | Under each side mirror, facing forward | Traffic from the sides at roundabouts and slip roads |
+| Left rear / right rear (`left_rear`, `right_rear`) | Under each side mirror, facing back | Cars in the blind spot; drifting into an occupied side is a fail |
 | OBD-II / CAN reader | Diagnostic port | Real speed; brake and indicators where the car exposes them |
 | On-board computer | Under a seat or in the glovebox | Runs the models live in the car |
 | Screen and speaker | Dashboard | Live Arabic or English feedback, and the end-of-lesson report |
@@ -16,15 +18,18 @@ AIstructor runs as a kit installed in a driving-school car. It is built first fo
 ## How it fits together
 
 ```
-road camera ─┐
-driver camera ├─► on-board computer ─► AIstructor ─► screen + voice
-OBD / CAN ────┘                              └──► lesson report: ready for the test or not
+road + cabin ─────┐
+4 side cameras ───┼─► on-board computer ─► AIstructor ─► screen + voice
+rear camera ──────┤                              └──► lesson folder: report, video, clip per mistake
+OBD / CAN ────────┘
 ```
 
 ## Status
 
-- Software: works on recorded road-camera video today
-- Vehicle profiles: `generic` and `corolla_2026`; the Corolla numbers still have to be measured on the car
+- Simulation mode: works today, upload the front camera video (`aistructor sim`)
+- Official mode: works today with live cameras (`aistructor live`)
+- Analysed today: road camera, left and right rear cameras. Recorded and shown: cabin, rear, left and right front
+- Vehicle profiles: `generic` and `corolla_2026` (7 cameras); the Corolla numbers still have to be measured on the car
 - Hardware: designed, not built yet
 
 ## Before trusting results on a car

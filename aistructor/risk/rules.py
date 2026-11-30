@@ -50,6 +50,17 @@ def lane_departure(p: Perception, c: CoachConfig) -> Optional[Condition]:
                      {"offset": round(off, 2), "side": "right" if off > 0 else "left"})
 
 
+def unsafe_lane_change(p: Perception, c: CoachConfig) -> Optional[Condition]:
+    """Drifting toward a side while a vehicle sits in that blind spot."""
+    off = p.lanes.offset
+    if off is None or abs(off) < c.lane_offset_warn:
+        return None
+    side = "right" if off > 0 else "left"
+    if not p.blind_spot.get(side):
+        return None
+    return Condition(EventType.UNSAFE_LANE_CHANGE, Severity.DANGER, {"side": side, "offset": round(off, 2)})
+
+
 def stopped_too_close(p: Perception, c: CoachConfig) -> Optional[Condition]:
     """Stopped behind a car, you should still see its tyres and a bit of the road."""
     if not p.lead or p.lead.ground_gap is None:
@@ -76,7 +87,7 @@ def pedestrian_ahead(p: Perception, c: CoachConfig) -> Optional[Condition]:
 
 
 DEFAULT_RULES: list[Rule] = [collision_risk, following_too_close, stopped_too_close,
-                             lane_departure, pedestrian_ahead]
+                             lane_departure, unsafe_lane_change, pedestrian_ahead]
 
 
 def evaluate(p: Perception, c: CoachConfig, rules: list[Rule] = DEFAULT_RULES) -> list[Condition]:
@@ -85,4 +96,6 @@ def evaluate(p: Perception, c: CoachConfig, rules: list[Rule] = DEFAULT_RULES) -
     types = {x.type for x in out}
     if EventType.COLLISION_RISK in types or EventType.STOPPED_TOO_CLOSE in types:
         out = [x for x in out if x.type != EventType.FOLLOWING_TOO_CLOSE]
+    if EventType.UNSAFE_LANE_CHANGE in {x.type for x in out}:  # the stronger, more specific message
+        out = [x for x in out if x.type != EventType.LANE_DEPARTURE]
     return out

@@ -4,7 +4,7 @@ An AI street-driving instructor for the Abu Dhabi road test. It runs as a kit in
 
 The rules come from a street-driving instructor in Al Ain with more than 25 years of training learners for the Abu Dhabi test, so it checks what the examiner checks, the way an instructor would.
 
-> Status: early. The software runs on recorded video; the in-car kit is designed, not built yet.
+> Status: early. Simulation and live modes run today; the in-car kit is designed, not built yet. Cabin camera analysis and OBD-II come next.
 
 ## What it sees
 
@@ -15,6 +15,7 @@ The rules come from a street-driving instructor in Al Ain with more than 25 year
 | Stopped too close | The instructor's rule: stopped behind a car, you must still see its tyres and a bit of the road |
 | Drifting out of the lane | Lane lines from colour, edges and Hough lines, and where the camera sits between them. On the line counts as losing lane control |
 | Pedestrian in your path | Person detected in front of the car |
+| Unsafe lane change | Drifting toward a side while the rear-facing side camera sees a car in that blind spot |
 
 Detection and tracking use [YOLO](https://github.com/ultralytics/ultralytics) with ByteTrack. Each frame's findings go through a small event engine that waits until a situation lasts long enough, keeps it open through brief gaps, and stays quiet for a few seconds after speaking, so the coach does not nag.
 
@@ -24,15 +25,29 @@ The Abu Dhabi road test has no points: you pass or you fail. So does the report.
 
 - **Fail**: a mistake that fails the test, such as losing lane control or closing in on the car ahead
 - **Practice**: something to work on before the test
-- **Not checked**: mirror checks, the shoulder check for the blind spot and indicators. Most instant fails are about where you look, and a road camera cannot see that, so the report says so instead of passing them. A second camera on the driver comes next.
+- **Not checked**: mirror checks, the shoulder check for the blind spot and indicators. Most instant fails are about where you look, and a road camera cannot see that, so the report says so instead of passing them. The cabin camera that will check these is part of the kit; its analysis comes next.
 
 Yard skills (reversing and parking) are taught inside the driving school, so AIstructor covers the street.
 
-## The kit
+## The kit: 7 cameras
 
-Road camera, driver camera, the car's own speed from OBD-II, an on-board computer and a screen. Each car has a vehicle profile, so the same software fits a new car without new code. See [docs/kit.md](docs/kit.md).
+| Camera | Where | Role name |
+| --- | --- | --- |
+| Road | Rear-view mirror, facing forward | `road` (required) |
+| Cabin | Rear-view mirror, facing the driver | `cabin` |
+| Rear | Back of the car | `rear` |
+| Left front / left rear | Under the left mirror, facing forward and back | `left_front`, `left_rear` |
+| Right front / right rear | Under the right mirror, facing forward and back | `right_front`, `right_rear` |
 
-Today the software runs on recorded video from a road camera; the hardware is designed, not built yet.
+Plus the car's speed from OBD-II, an on-board computer and a screen. Each car has a vehicle profile, so the same software fits a new car without new code. See [docs/kit.md](docs/kit.md).
+
+## Two modes
+
+**Simulation**: a recorded video from the front camera, uploaded from the computer. For testing, tuning and demos.
+
+**Official**: live cameras in the car. The coach watches and speaks during the lesson, and gives the report when it ends.
+
+Both write the same lesson folder: `lesson.mp4` (road view with what the coach sees and the other cameras as tiles), `clips/` (a short clip around every mistake) and `report.json`.
 
 ## Install
 
@@ -42,10 +57,22 @@ pip install -e .
 
 ## Use it
 
-Command line:
+Simulation in the browser: upload the front camera video and get the verdict, the annotated lesson and a clip per mistake.
 
 ```bash
-aistructor analyze drive.mp4 --vehicle corolla_2026 --out drive_annotated.mp4 --report trip.json --lang ar
+aistructor sim
+```
+
+Simulation from the command line:
+
+```bash
+aistructor analyze front.mp4 --out-dir lesson1
+```
+
+Official mode, live cameras (USB index or stream URL). Press q to finish the lesson:
+
+```bash
+aistructor live --cam road=0 --cam cabin=1 --cam right_rear=rtsp://192.168.1.20/stream
 ```
 
 From Python:
@@ -69,12 +96,15 @@ Every threshold lives in `CoachConfig`, and every rule is a plain function, so y
 
 ```
 aistructor/
-  perception/   detector (YOLO + tracking), lanes, lead vehicle
+  perception/   detector (YOLO + tracking), lanes, lead vehicle, blind spots
   risk/         rules and the event engine
   messages.py   what the coach says, Arabic and English
   render.py     overlay drawing
   report.py     ready or not, fails, practice, JSON report
   vehicle.py    vehicle profiles: where the kit's cameras sit on each car
+  rig.py        reads all cameras together, from files or live
+  session.py    one lesson end to end: video, clips, report
+  sim.py        simulation page in the browser
   coach.py      the pipeline
 ```
 

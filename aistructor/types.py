@@ -26,6 +26,7 @@ class EventType(str, Enum):
     LANE_DEPARTURE = "lane_departure"
     PEDESTRIAN_AHEAD = "pedestrian_ahead"
     STOPPED_TOO_CLOSE = "stopped_too_close"
+    UNSAFE_LANE_CHANGE = "unsafe_lane_change"
 
 
 @dataclass
@@ -77,6 +78,9 @@ class Perception:
     lanes: LaneEstimate = field(default_factory=LaneEstimate)
     lead: Optional[LeadVehicle] = None
     speed_kmh: Optional[float] = None
+    # From the side cameras: {"left": True} means a vehicle is in the left blind spot.
+    # Empty when the car has no side cameras.
+    blind_spot: dict = field(default_factory=dict)
 
 
 @dataclass

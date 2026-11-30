@@ -37,6 +37,9 @@ class CoachConfig:
     hood_line: float = 1.0  # where our hood starts, as a share of frame height (1.0 = no hood in view)
     stop_gap_min: float = 0.05  # visible ground needed below the car ahead, share of frame height
 
+    # Side cameras: a vehicle this tall (share of frame height) is in the blind spot
+    blind_spot_min_height: float = 0.25
+
     # Pedestrians
     pedestrian_min_height: float = 0.12  # share of frame height before we warn
 

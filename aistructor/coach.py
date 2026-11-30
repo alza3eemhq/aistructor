@@ -7,7 +7,7 @@ import numpy as np
 
 from .config import CoachConfig
 from .messages import message_for
-from .perception import HoughLaneDetector, LeadTracker, YoloDetector
+from .perception import BlindSpotMonitor, HoughLaneDetector, LeadTracker, YoloDetector
 from .report import TripReport
 from .risk import DEFAULT_RULES, EventEngine, evaluate
 from .types import Event, FrameResult, Perception
@@ -28,20 +28,30 @@ class Coach:
         self.detector = detector or YoloDetector(c.model, c.detector_conf, c.image_size, c.device)
         self.lanes = lane_detector or HoughLaneDetector(smoothing=c.lane_smoothing)
         self.lead = LeadTracker(c.camera_hfov_deg, c.vehicle_height_m, c.corridor_width, c.ttc_history_s, c.hood_line)
+        self.blind_spots = BlindSpotMonitor(self.detector, c.blind_spot_min_height)
         self.rules = rules or DEFAULT_RULES
         self.engine = EventEngine(c)
         self._last_t = 0.0
         self._frames = 0
 
-    def perceive(self, frame: np.ndarray, t: float, speed_kmh: Optional[float] = None) -> Perception:
+    def perceive(self, frame: np.ndarray, t: float, speed_kmh: Optional[float] = None,
+                 extra: Optional[dict] = None) -> Perception:
+        """`frame` is the road camera. `extra` holds the other cameras by role, e.g. {"left_rear": frame}."""
         h, w = frame.shape[:2]
         detections = self.detector.detect(frame)
         lanes = self.lanes.detect(frame)
         lead = self.lead.update(detections, lanes, (w, h), t, speed_kmh)
-        return Perception(t=t, frame_size=(w, h), detections=detections, lanes=lanes, lead=lead, speed_kmh=speed_kmh)
+        blind = {}
+        for side in ("left", "right"):
+            f = (extra or {}).get(f"{side}_rear")
+            if f is not None:
+                blind[side] = self.blind_spots.occupied(f)
+        return Perception(t=t, frame_size=(w, h), detections=detections, lanes=lanes, lead=lead,
+                          speed_kmh=speed_kmh, blind_spot=blind)
 
-    def process(self, frame: np.ndarray, t: float, speed_kmh: Optional[float] = None) -> FrameResult:
-        p = self.perceive(frame, t, speed_kmh)
+    def process(self, frame: np.ndarray, t: float, speed_kmh: Optional[float] = None,
+                extra: Optional[dict] = None) -> FrameResult:
+        p = self.perceive(frame, t, speed_kmh, extra)
         conditions = evaluate(p, self.config, self.rules)
         active, started = self.engine.update(conditions, t)
         for e in started:
@@ -98,4 +108,27 @@ def analyze_video(path: str, config: Optional[CoachConfig] = None, out_path: Opt
             writer.write(draw(frame, r))
     if writer:
         writer.release()
+        _to_h264(out_path)
     return coach.report()
+
+
+def _to_h264(path: str) -> None:
+    """OpenCV writes MPEG-4 Part 2, which many players (Windows included) will not open.
+    Re-encode to H.264 with the ffmpeg bundled by imageio-ffmpeg. Keeps the original if that fails."""
+    import os
+    import subprocess
+
+    try:
+        import imageio_ffmpeg
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return
+    tmp = path + ".h264.mp4"
+    cmd = [ffmpeg, "-v", "error", "-y", "-i", path, "-c:v", "libx264", "-preset", "veryfast",
+           "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp]
+    try:
+        subprocess.run(cmd, check=True)
+        os.replace(tmp, path)
+    except Exception:
+        if os.path.exists(tmp):
+            os.remove(tmp)

@@ -117,7 +117,7 @@ def test_report_is_pass_or_fail():
     fail = Event(EventType.COLLISION_RISK, Severity.DANGER, 5.0, 6.0)
     assert TripReport(60, [warn]).ready
     r = TripReport(60, [warn, fail], language="ar")
-    assert not r.ready and r.verdict == "مش جاهز للفحص لسّا"
+    assert not r.ready and r.verdict == "غير جاهز للفحص بعد"
     d = r.to_dict()
     assert len(d["fails"]) == 1 and len(d["practice"]) == 1 and "score" not in d
 
@@ -125,9 +125,36 @@ def test_report_is_pass_or_fail():
 def test_vehicle_profiles():
     from aistructor.vehicle import get_profile
     car = get_profile("corolla_2026")
-    assert car.camera("road") and car.camera("driver")
+    assert car.camera("road") and car.camera("cabin") and len(car.cameras) == 7
     cfg = car.apply(CoachConfig(language="en"))
     assert cfg.language == "en" and cfg.camera_hfov_deg == car.camera("road").hfov_deg
     import pytest
     with pytest.raises(ValueError):
         get_profile("tesla")
+
+
+def test_unsafe_lane_change_needs_a_car_in_that_blind_spot():
+    p = perception(offset=0.7)
+    p.blind_spot = {"right": True, "left": False}
+    cond = evaluate(p, C)
+    assert [x.type for x in cond] == [EventType.UNSAFE_LANE_CHANGE] and cond[0].severity == Severity.DANGER
+    p.blind_spot = {"right": False}
+    assert [x.type for x in evaluate(p, C)] == [EventType.LANE_DEPARTURE]
+
+
+def test_rig_requires_road_and_known_roles():
+    import pytest
+    from aistructor.rig import CameraRig, parse_source
+    assert parse_source("0") == 0 and parse_source("rtsp://x") == "rtsp://x"
+    with pytest.raises(ValueError):
+        CameraRig({"cabin": "x.mp4"})
+    with pytest.raises(ValueError):
+        CameraRig({"road": "x.mp4", "roof": "y.mp4"})
+
+
+def test_compose_adds_tiles_without_resizing_road():
+    import numpy as np
+    from aistructor.session import compose
+    road = np.zeros((720, 1280, 3), np.uint8)
+    out = compose(road, {"rear": np.full((480, 640, 3), 255, np.uint8)})
+    assert out.shape == road.shape and out[20, 1200].sum() > 0

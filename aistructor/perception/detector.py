@@ -27,6 +27,12 @@ class YoloDetector:
         self.image_size = image_size
         self.device = device
 
+    def detect_once(self, frame: np.ndarray) -> list[Detection]:
+        """Detection without tracking, for extra cameras that must not share the road camera's track ids."""
+        result = self.model.predict(frame, classes=list(ROAD_CLASSES), conf=self.conf, imgsz=self.image_size,
+                                    device=self.device, verbose=False)[0]
+        return self._to_detections(result)
+
     def detect(self, frame: np.ndarray) -> list[Detection]:
         result = self.model.track(
             frame,
@@ -38,6 +44,10 @@ class YoloDetector:
             device=self.device,
             verbose=False,
         )[0]
+        return self._to_detections(result)
+
+    @staticmethod
+    def _to_detections(result) -> list[Detection]:
         out: list[Detection] = []
         boxes = result.boxes
         if boxes is None or len(boxes) == 0:

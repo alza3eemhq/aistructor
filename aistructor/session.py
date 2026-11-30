@@ -1,0 +1,137 @@
+"""One driving lesson, from any number of cameras, start to finish.
+
+Used by both modes:
+- simulation: recorded videos uploaded from the computer
+- official: live cameras in the car
+
+Writes into an output folder:
+  lesson.mp4      the road camera with what the coach sees, other cameras as tiles
+  clips/          a short clip around every mistake
+  report.json     ready for the test or not, every mistake, and its clip
+"""
+from __future__ import annotations
+
+import json
+import os
+from typing import Callable, Optional
+
+import numpy as np
+
+from .coach import Coach, _to_h264
+from .config import CoachConfig
+from .report import TripReport
+from .rig import CameraRig, Source
+from .types import Event
+
+CLIP_BEFORE_S = 3.0
+CLIP_AFTER_S = 2.0
+
+
+def compose(road: np.ndarray, extra: dict[str, np.ndarray]) -> np.ndarray:
+    """Road view with the other cameras as small labelled tiles down the right edge."""
+    import cv2
+
+    out = road.copy()
+    if not extra:
+        return out
+    h, w = out.shape[:2]
+    tw = w // 5
+    y = 8
+    for role in sorted(extra):
+        f = extra[role]
+        th = int(f.shape[0] * tw / f.shape[1])
+        if y + th > h - 8:
+            break
+        tile = cv2.resize(f, (tw, th))
+        x = w - tw - 8
+        out[y:y + th, x:x + tw] = tile
+        cv2.rectangle(out, (x, y), (x + tw, y + th), (245, 245, 245), 1)
+        cv2.putText(out, role, (x + 4, y + 16), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (245, 245, 245), 1, cv2.LINE_AA)
+        y += th + 6
+    return out
+
+
+def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None, out_dir: str = "lesson",
+                live: bool = False, stride: int = 1, show: bool = False,
+                on_event: Optional[Callable[[Event], None]] = None,
+                on_frame: Optional[Callable[[np.ndarray, float], None]] = None,
+                on_progress: Optional[Callable[[float], None]] = None,
+                max_seconds: Optional[float] = None) -> TripReport:
+    import cv2
+
+    from .render import draw
+
+    os.makedirs(out_dir, exist_ok=True)
+    video_path = os.path.join(out_dir, "lesson.mp4")
+    coach = Coach(config)
+    writer = None
+    with CameraRig(sources, live=live) as rig:
+        fps = rig.fps / (1 if live else stride)
+        total_s = 0.0 if live else rig.duration_s
+        for t, frames in rig.frames(stride):
+            if on_progress and total_s:
+                on_progress(min(t / total_s, 1.0))
+            road = frames.pop("road")
+            r = coach.process(road, t, extra=frames)
+            for e in r.started:
+                if on_event:
+                    on_event(e)
+            view = compose(draw(road, r), frames)
+            if writer is None:
+                h, w = view.shape[:2]
+                writer = cv2.VideoWriter(video_path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+            writer.write(view)
+            if on_frame:
+                on_frame(view, t)
+            if show:
+                cv2.imshow("AIstructor", view)
+                if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
+                    break
+            if max_seconds and t >= max_seconds:
+                break
+    if writer:
+        writer.release()
+        _to_h264(video_path)
+    if show:
+        cv2.destroyAllWindows()
+
+    report = coach.report()
+    clips = cut_clips(video_path, report.events, os.path.join(out_dir, "clips"), report.duration_s)
+    data = report.to_dict()
+    data["video"] = "lesson.mp4"
+    data["cameras"] = list(sources)
+    for group in ("fails", "practice"):
+        for ev in data[group]:
+            ev["clip"] = clips.get((ev["type"], ev["t_start"]))
+    with open(os.path.join(out_dir, "report.json"), "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    report.clips = clips
+    return report
+
+
+def cut_clips(video: str, events: list[Event], clip_dir: str, duration: float) -> dict:
+    """A short H.264 clip around each mistake. Returns {(type, t_start): relative path}."""
+    import subprocess
+
+    out = {}
+    if not events or not os.path.exists(video):
+        return out
+    try:
+        import imageio_ffmpeg
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return out
+    os.makedirs(clip_dir, exist_ok=True)
+    for n, e in enumerate(events, 1):
+        start = max(0.0, e.t_start - CLIP_BEFORE_S)
+        end = min(duration, (e.t_end or e.t_start) + CLIP_AFTER_S)
+        name = f"{n:02d}_{e.type.value}.mp4"
+        cmd = [ffmpeg, "-v", "error", "-y", "-ss", f"{start:.2f}", "-i", video, "-t", f"{max(end - start, 1):.2f}",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-an",
+               os.path.join(clip_dir, name)]
+        try:
+            subprocess.run(cmd, check=True)
+            out[(e.type.value, e.t_start)] = f"clips/{name}"
+        except Exception:
+            pass
+    return out

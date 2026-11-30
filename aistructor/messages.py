@@ -5,14 +5,15 @@ from .types import Event, EventType, Severity
 
 MESSAGES = {
     "ar": {
-        (EventType.COLLISION_RISK, Severity.DANGER): "خفّف! عم تقرب بسرعة عالسيارة اللي قدامك",
-        (EventType.COLLISION_RISK, Severity.WARN): "انتبه، السيارة اللي قدامك عم تبطّئ",
-        (EventType.FOLLOWING_TOO_CLOSE, Severity.DANGER): "بعّد شوي، قربت كتير عالسيارة اللي قدامك",
-        (EventType.FOLLOWING_TOO_CLOSE, Severity.WARN): "خلّي مسافة أكبر مع السيارة اللي قدامك",
-        (EventType.LANE_DEPARTURE, Severity.WARN): "انتبه، عم تطلع من المسار",
-        (EventType.LANE_DEPARTURE, Severity.DANGER): "ارجع لمسارك! صرت عالخط",
-        (EventType.STOPPED_TOO_CLOSE, Severity.WARN): "وقفت قريب، لازم تشوف عجلات السيارة اللي قدامك وشوي من الأرض",
-        (EventType.PEDESTRIAN_AHEAD, Severity.DANGER): "انتبه، في مشاة قدامك",
+        (EventType.COLLISION_RISK, Severity.DANGER): "خفّف السرعة! أنت تقترب بسرعة من السيارة الأمامية",
+        (EventType.COLLISION_RISK, Severity.WARN): "انتبه، السيارة الأمامية تخفّف سرعتها",
+        (EventType.FOLLOWING_TOO_CLOSE, Severity.DANGER): "ابتعد قليلًا، أنت قريب جدًّا من السيارة الأمامية",
+        (EventType.FOLLOWING_TOO_CLOSE, Severity.WARN): "اترك مسافة أكبر بينك وبين السيارة الأمامية",
+        (EventType.LANE_DEPARTURE, Severity.WARN): "انتبه، أنت تخرج من المسار",
+        (EventType.LANE_DEPARTURE, Severity.DANGER): "عد إلى مسارك! أنت على خط المسار",
+        (EventType.UNSAFE_LANE_CHANGE, Severity.DANGER): "توقّف! توجد سيارة في النقطة العمياء",
+        (EventType.STOPPED_TOO_CLOSE, Severity.WARN): "توقّفت قريبًا جدًّا، يجب أن ترى عجلات السيارة الأمامية وجزءًا من الأرض",
+        (EventType.PEDESTRIAN_AHEAD, Severity.DANGER): "انتبه، يوجد مشاة أمامك",
     },
     "en": {
         (EventType.COLLISION_RISK, Severity.DANGER): "Brake! You're closing in fast on the car ahead",
@@ -21,6 +22,7 @@ MESSAGES = {
         (EventType.FOLLOWING_TOO_CLOSE, Severity.WARN): "Leave more space to the car ahead",
         (EventType.LANE_DEPARTURE, Severity.WARN): "Careful, you're drifting out of your lane",
         (EventType.LANE_DEPARTURE, Severity.DANGER): "Back to your lane! You're on the line",
+        (EventType.UNSAFE_LANE_CHANGE, Severity.DANGER): "Stop! There's a car in your blind spot",
         (EventType.STOPPED_TOO_CLOSE, Severity.WARN): "Stopped too close: you should see the tyres of the car ahead and a bit of road",
         (EventType.PEDESTRIAN_AHEAD, Severity.DANGER): "Watch out, pedestrian ahead",
     },
@@ -32,16 +34,17 @@ SHORT_LABEL = {
     EventType.LANE_DEPARTURE: "LANE DRIFT",
     EventType.PEDESTRIAN_AHEAD: "PEDESTRIAN",
     EventType.STOPPED_TOO_CLOSE: "STOP GAP",
+    EventType.UNSAFE_LANE_CHANGE: "BLIND SPOT",
 }
 
 VERDICT = {
-    "ar": {True: "جاهز للفحص", False: "مش جاهز للفحص لسّا"},
+    "ar": {True: "جاهز للفحص", False: "غير جاهز للفحص بعد"},
     "en": {True: "Ready for the road test", False: "Not ready for the road test yet"},
 }
 
 # The road camera cannot see these, so the report says so instead of passing them.
 NOT_CHECKED = {
-    "ar": ["المرايات", "نظرة الكتف للنقطة العمياء", "الإشارات"],
+    "ar": ["النظر في المرايا", "الالتفات للنقطة العمياء", "إشارات الانعطاف"],
     "en": ["mirror checks", "shoulder check for the blind spot", "indicators"],
 }
 
