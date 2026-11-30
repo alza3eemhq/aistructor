@@ -2,7 +2,7 @@
 
 An AI street-driving instructor for the Abu Dhabi road test. It runs as a kit in the training car, built first for the current test car (Toyota Corolla 2026) and made to fit others. It watches the lesson, speaks up when something goes wrong, in Arabic or English, and at the end tells you what a real instructor would: **ready for the test, or not yet**, and what to fix.
 
-The rules come from a street-driving instructor in Al Ain with more than 25 years of training learners for the Abu Dhabi test, so it checks what the examiner checks, the way an instructor would.
+The rules come from a street-driving instructor in Al Ain with more than 25 years of training learners for the Abu Dhabi test and on the UAE road rules, so it checks what the examiner checks, the way an instructor would.
 
 > Status: early. Simulation and live modes run today, with road, cabin and blind-spot analysis; the in-car kit is designed, not built yet. OBD-II comes next.
 
@@ -16,6 +16,8 @@ The rules come from a street-driving instructor in Al Ain with more than 25 year
 | Drifting out of the lane | Lane lines from colour, edges and Hough lines, and where the camera sits between them. On the line counts as losing lane control |
 | Pedestrian in your path | Person detected in front of the car |
 | Unsafe lane change | Drifting toward a side while the rear-facing side camera sees a car in that blind spot |
+| Crossing a solid line | Each lane line is read as solid or dashed; changing lane over a solid line fails |
+| Road signs ahead | Sign group from shape and colour (warning, give way, prohibition, mandatory, stop), then the exact sign from reference pictures; the instructor names it and says what to do. See [docs/signs.md](docs/signs.md) |
 | Red light, amber, stop sign | Lights and stop signs found by YOLO, the light's colour read from the lit lamp, and whether we are moving from the road's optical flow. Going on at red or rolling a stop sign fails; on amber, better to stop |
 | No mirror and shoulder check | The cabin camera tracks the driver's head with a pose model; moving toward a side without a glance to that side in the 3 seconds before fails |
 
@@ -134,7 +136,7 @@ Every threshold lives in `CoachConfig`, and every rule is a plain function, so y
 
 ```
 aistructor/
-  perception/   detector (YOLO + tracking), lanes, lead vehicle, blind spots, driver's head, lights and signs, motion
+  perception/   detector (YOLO + tracking), lanes and line type, lead vehicle, blind spots, driver's head, lights, signs, motion
   risk/         rules and the event engine
   messages.py   what the coach says, Arabic and English
   render.py     overlay drawing

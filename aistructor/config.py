@@ -52,6 +52,9 @@ class CoachConfig:
     stop_min_s: float = 1.0  # a full stop at a stop sign lasts at least this long
     moving_threshold: float = 0.004  # road flow per second, share of frame width
 
+    # Reference pictures of every sign, to tell the exact sign (local folder, see docs/signs.md)
+    signs_dir: str = "data/signs"
+
     # Pedestrians
     pedestrian_min_height: float = 0.12  # share of frame height before we warn
 

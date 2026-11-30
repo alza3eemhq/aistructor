@@ -20,12 +20,16 @@ class HoughLaneDetector:
         self._left: Optional[np.ndarray] = None  # smoothed (slope, intercept)
         self._right: Optional[np.ndarray] = None
         self._miss = {"left": 0, "right": 0}
+        # how much of each line is painted, smoothed over frames: ~1 solid, well below dashed
+        self._paint = {"left": None, "right": None}
+        self._colour_mask: Optional[np.ndarray] = None
 
     def _mask(self, frame: np.ndarray) -> np.ndarray:
         hls = cv2.cvtColor(frame, cv2.COLOR_BGR2HLS)
         white = cv2.inRange(hls, (0, 190, 0), (180, 255, 255))
         yellow = cv2.inRange(hls, (12, 70, 90), (40, 210, 255))
         mask = cv2.bitwise_or(white, yellow)
+        self._colour_mask = mask
         gray = cv2.GaussianBlur(cv2.bitwise_and(frame, frame, mask=mask), (5, 5), 0)
         edges = cv2.Canny(cv2.cvtColor(gray, cv2.COLOR_BGR2GRAY), 50, 150)
         h, w = edges.shape
@@ -80,9 +84,29 @@ class HoughLaneDetector:
             return (int((y_bot - b) / m), y_bot, int((y_top - b) / m), y_top)
 
         est = LaneEstimate(left=to_line(left), right=to_line(right))
+        est.left_solid = self._solid("left", est.left, h)
+        est.right_solid = self._solid("right", est.right, h)
         if est.found:
             xl, xr = est.left[0], est.right[0]
             half = (xr - xl) / 2
             if half > 0.1 * w:  # ignore implausibly narrow lanes
                 est.offset = float((w / 2 - (xl + xr) / 2) / half)
         return est
+
+    def _solid(self, side: str, line: Optional[Line], h: int) -> Optional[bool]:
+        """Solid (no crossing, the "prohibition line") or dashed, from how much of the line is painted."""
+        if line is None or self._colour_mask is None:
+            self._paint[side] = None
+            return None
+        mask = cv2.dilate(self._colour_mask, np.ones((5, 9), np.uint8))
+        x1, y1, x2, y2 = line
+        ys = np.linspace(y2 + 4, y1 - 6, 40)
+        xs = x1 + (ys - y1) * (x2 - x1) / (y2 - y1 if y2 != y1 else 1)
+        mw = mask.shape[1]
+        hits = [mask[int(y), int(x)] > 0 for x, y in zip(xs, ys) if 0 <= int(x) < mw and 0 <= int(y) < mask.shape[0]]
+        if len(hits) < 10:
+            return None
+        cover = float(np.mean(hits))
+        prev = self._paint[side]
+        self._paint[side] = cover if prev is None else 0.8 * prev + 0.2 * cover
+        return self._paint[side] >= 0.75

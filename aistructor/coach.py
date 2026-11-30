@@ -8,7 +8,7 @@ import numpy as np
 from .config import CoachConfig
 from .messages import message_for
 from .perception import (BlindSpotMonitor, HeadTracker, HoughLaneDetector, LeadTracker, MotionEstimator,
-                         SignalReader, YoloDetector)
+                         SignalReader, SignIdentifier, SignSpotter, YoloDetector)
 from .report import TripReport
 from .risk import DEFAULT_RULES, EventEngine, evaluate
 from .types import Event, FrameResult, Perception
@@ -34,6 +34,8 @@ class Coach:
         self._move_start: dict[str, float] = {}
         self._checked_move: Optional[str] = None
         self.signals = SignalReader()
+        self.sign_spotter = SignSpotter()
+        self.sign_id = SignIdentifier(c.signs_dir)
         self.motion = MotionEstimator(c.hood_line, c.moving_threshold)
         self._stop_seen: Optional[float] = None    # when a close stop sign was first seen
         self._stop_last: float = 0.0               # when it was last seen
@@ -73,7 +75,17 @@ class Coach:
         return Perception(t=t, frame_size=(w, h), detections=detections, lanes=lanes, lead=lead,
                           speed_kmh=speed_kmh, blind_spot=blind, gaze=gaze, unchecked_move=unchecked,
                           signals=signals, moving=moving, stop_sign_run=stop == "ran", stop_sign_ok=stop == "ok",
-                          checked_move=checked)
+                          checked_move=checked, signs=self._signs(frame))
+
+    def _signs(self, frame: np.ndarray) -> list:
+        out = self.sign_spotter.spot(frame)
+        if self.sign_id.ready:
+            for s in out:
+                x1, y1, x2, y2 = (int(v) for v in s.box)
+                hit = self.sign_id.identify(frame[y1:y2, x1:x2], s.group)
+                if hit:
+                    s.code, s.score = hit
+        return out
 
     def _stop_sign(self, size: float, moving: Optional[bool], t: float) -> Optional[str]:
         """Once per stop sign, as we leave it behind: "ran" without a full stop, "ok" after one."""

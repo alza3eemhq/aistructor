@@ -1,4 +1,5 @@
-"""The street-training curriculum, from an Al Ain street-driving instructor's way of teaching.
+"""The street-training curriculum, from an Al Ain street-driving instructor's way of teaching,
+in line with the UAE road rules (signs, markings, priority).
 
 The lesson plan starts with an assessment lesson, then goes stage by stage, at
 the learner's level. The school asks for at least 6 hours of street lessons
@@ -40,6 +41,7 @@ SKILL_OF = {
     EventType.RED_LIGHT: "signals",
     EventType.YELLOW_LIGHT: "signals",
     EventType.STOP_SIGN: "signals",
+    EventType.SOLID_LINE: "lane",
     EventType.PEDESTRIAN_AHEAD: "hazards",
 }
 
@@ -70,18 +72,18 @@ STAGES = [
           "حافظ على منتصف المسار وسرعة ثابتة.", "Keep to the middle of the lane at a steady speed."),
     Stage(3, "observation", "المرايا وتغيير المسار", "Mirrors and lane changes",
           ("mirrors", "lane", "distance"),
-          "اليوم نتدرّب على تغيير المسار. الترتيب الصحيح: إشارة، ثم مرآة، ثم التفات إلى النقطة العمياء، ثم تحرّك.",
-          "Today we practise lane changes. The order is: signal, mirror, shoulder check, then move.",
+          "اليوم نتدرّب على تغيير المسار. الترتيب الصحيح: إشارة، ثم مرآة، ثم التفات إلى النقطة العمياء، ثم تحرّك. ولا تغيّر مسارك أبدًا فوق خط متّصل.",
+          "Today we practise lane changes. The order is: signal, mirror, shoulder check, then move. Never change lane over a solid line.",
           "تذكّر: إشارة، مرآة، التفات، ثم تحرّك.", "Remember: signal, mirror, shoulder check, then move."),
     Stage(4, "junctions", "الإشارات الضوئية والتقاطعات", "Traffic lights and junctions",
           ("signals", "hazards", "distance", "mirrors"),
-          "اليوم نتدرّب على التقاطعات. اقترب من الإشارة بسرعة مناسبة، وإذا أصبحت صفراء فالأفضل أن تتوقّف.",
-          "Today we practise junctions. Approach the lights at a sensible speed; on amber it is better to stop.",
+          "اليوم نتدرّب على التقاطعات. اقترب من الإشارة بسرعة مناسبة، وإذا أصبحت صفراء فتوقّف إن استطعت ذلك بأمان واضغط الفرامل برفق. وحتى مع الأخضر تأكّد بنفسك أن التقاطع خالٍ.",
+          "Today we practise junctions. Approach the lights at a sensible speed; on amber stop if you safely can and brake gently. Even on green, check the junction is clear yourself.",
           "عند الاقتراب من إشارة: خفّف السرعة واستعدّ للتوقّف.", "Approaching lights: ease off and be ready to stop."),
     Stage(5, "roundabouts", "الدوّارات", "Roundabouts",
           ("roundabouts", "mirrors", "lane"),
-          "اليوم نتدرّب على الدوّارات. اختر المسار حسب المخرج وحسب الأسهم على الأرض، وأعطِ الإشارة حسب المخرج.",
-          "Today we practise roundabouts. Pick the lane by your exit and the arrows on the road, and signal by your exit.",
+          "اليوم نتدرّب على الدوّارات. الأولوية للمركبات داخل الدوّار، فأفسح لها الطريق. اختر المسار حسب المخرج والأسهم على الأرض، وابقَ في المسار نفسه من الدخول حتى الخروج، وشغّل الإشارة اليمنى عند الخروج.",
+          "Today we practise roundabouts. Vehicles already inside have priority, so give way. Pick the lane by your exit and the arrows, keep the same lane from entry to exit, and use the right indicator to leave.",
           "في الدوّار: المسار حسب المخرج والأسهم، والإشارة حسب المخرج.",
           "At roundabouts: lane by exit and arrows, signal by exit."),
     Stage(6, "test_route", "القيادة الكاملة", "Full drive",
@@ -130,6 +132,11 @@ TIPS = {
         "الالتفات قبل التحرّك هو ما يكشف هذه السيارة؛ إذا رأيتها فانتظر حتى تمرّ.",
         "You moved toward a side with a car in the blind spot.",
         "The shoulder check is what finds that car; if you see one, wait for it to pass."),
+    EventType.SOLID_LINE: (
+        "عبرت خطًّا متّصلًا بين مسارين. تغيير المسار فوق الخط المتّصل ممنوع تمامًا ويؤدّي إلى الرسوب.",
+        "خطّط مسبقًا واختر مسارك قبل أن يبدأ الخط المتّصل؛ لا تغيّر المسار إلا حيث يكون الخط متقطّعًا.",
+        "You crossed a solid line between lanes. Changing lane over a solid line is prohibited and fails the test.",
+        "Plan ahead and pick your lane before the solid line starts; change lane only where the line is dashed."),
     EventType.RED_LIGHT: (
         "تقدّمت والإشارة حمراء. هذا خطأ يؤدّي إلى الرسوب.",
         "خفّف السرعة عند الاقتراب من كل إشارة، وكن مستعدًّا للتوقّف قبل الخط.",
@@ -137,9 +144,9 @@ TIPS = {
         "Ease off as you approach every light and be ready to stop before the line."),
     EventType.YELLOW_LIGHT: (
         "تابعت والإشارة صفراء.",
-        "عند الإشارة الصفراء الأفضل أن تتوقّف إذا كان التوقّف آمنًا.",
+        "الإشارة الصفراء تعني أنها على وشك أن تصبح حمراء: توقّف إن استطعت بأمان، واضغط الفرامل برفق.",
         "You carried on through an amber light.",
-        "On amber it is better to stop when you can do so safely."),
+        "Amber means red is next: stop if you safely can, braking gently."),
     EventType.STOP_SIGN: (
         "لم تتوقّف توقّفًا تامًّا عند إشارة قف.",
         "عند إشارة قف يجب أن تتوقّف تمامًا، ثم تنظر يمينًا ويسارًا قبل أن تتحرّك.",

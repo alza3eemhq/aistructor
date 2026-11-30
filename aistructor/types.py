@@ -31,6 +31,7 @@ class EventType(str, Enum):
     RED_LIGHT = "red_light"
     YELLOW_LIGHT = "yellow_light"
     STOP_SIGN = "stop_sign"
+    SOLID_LINE = "solid_line"
 
 
 @dataclass
@@ -56,6 +57,9 @@ class LaneEstimate:
     # Signed offset of the camera from the lane centre, as a fraction of
     # half the lane width: 0 = centred, -1 = on the left line, +1 = on the right.
     offset: Optional[float] = None
+    # Solid line (crossing it is prohibited) or dashed; None when unknown.
+    left_solid: Optional[bool] = None
+    right_solid: Optional[bool] = None
 
     @property
     def found(self) -> bool:
@@ -102,6 +106,7 @@ class Perception:
     stop_sign_run: bool = False  # passed a stop sign without stopping
     stop_sign_ok: bool = False  # passed a stop sign after a full stop
     checked_move: Optional[str] = None  # side of a move that started with a proper mirror and shoulder check
+    signs: list = field(default_factory=list)  # SignSighting: group of each road sign ahead
 
 
 @dataclass

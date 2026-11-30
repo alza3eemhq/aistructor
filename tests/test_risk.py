@@ -269,3 +269,11 @@ def test_stop_sign_needs_a_full_stop():
     seq = [(0.1, True)] * 5 + [(0.12, False)] * 15 + [(0.0, True)] * 10
     out = [c._stop_sign(s, m, t / 10) for t, (s, m) in enumerate(seq)]
     assert out.count("ok") == 1 and "ran" not in out
+
+
+def test_crossing_a_solid_line_fails():
+    p = perception(offset=0.9)
+    p.lanes.right_solid = True
+    assert [x.type for x in evaluate(p, C)] == [EventType.SOLID_LINE]
+    p.lanes.right_solid = False  # dashed: just drifting
+    assert [x.type for x in evaluate(p, C)] == [EventType.LANE_DEPARTURE]

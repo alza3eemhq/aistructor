@@ -62,3 +62,25 @@ def test_mock_test_is_quiet():
     tr = Trainer(stage("mock_test"), "ar")
     assert tr.start() is not None
     assert tr.update(_frame(5, signals=SignalState("red", 0.04), moving=True)) == []
+
+
+def test_trainer_prompts_before_a_sign():
+    from aistructor.perception.signspot import SignSighting
+    tr = Trainer(stage("junctions"), "ar")
+    cues = tr.update(_frame(3, signs=[SignSighting("warning", (0, 0, 10, 10), 0.05)]))
+    assert cues and cues[0].key == "sign_warning" and "تحذيرية" in cues[0].text
+    assert tr.update(_frame(5, signs=[SignSighting("warning", (0, 0, 10, 10), 0.05)])) == []  # not again so soon
+
+
+def test_stage_needs_every_skill_checked():
+    fb = lesson_feedback(_report(), stage("observation"), [], ["road"], "ar")      # no cabin camera
+    assert not fb["stage"]["passed"] and fb["next_lesson"]["stage"] == 3
+    fb = lesson_feedback(_report(), stage("observation"), [], ["road", "cabin"], "ar")
+    assert fb["stage"]["passed"] and fb["next_lesson"]["stage"] == 4
+
+
+def test_trainer_names_the_exact_sign():
+    from aistructor.perception.signspot import SignSighting
+    tr = Trainer(stage("roundabouts"), "ar")
+    cues = tr.update(_frame(3, signs=[SignSighting("warning", (0, 0, 10, 10), 0.05, code=37)]))
+    assert cues and cues[0].key == "sign_37" and "دوّار" in cues[0].text and "أفسح" in cues[0].text

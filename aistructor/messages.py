@@ -12,6 +12,7 @@ MESSAGES = {
         (EventType.LANE_DEPARTURE, Severity.WARN): "انتبه، أنت تخرج من المسار",
         (EventType.LANE_DEPARTURE, Severity.DANGER): "عد إلى مسارك! أنت على خط المسار",
         (EventType.RED_LIGHT, Severity.DANGER): "توقّف! الإشارة حمراء",
+        (EventType.SOLID_LINE, Severity.DANGER): "لا تعبر الخط المتّصل، تغيير المسار هنا ممنوع",
         (EventType.YELLOW_LIGHT, Severity.WARN): "الإشارة صفراء، الأفضل أن تتوقّف",
         (EventType.STOP_SIGN, Severity.DANGER): "لم تتوقّف توقّفًا تامًّا عند إشارة قف",
         (EventType.NO_MIRROR_CHECK, Severity.DANGER): "لم تنظر في المرآة وتلتفت إلى النقطة العمياء قبل التحرّك",
@@ -27,6 +28,7 @@ MESSAGES = {
         (EventType.LANE_DEPARTURE, Severity.WARN): "Careful, you're drifting out of your lane",
         (EventType.LANE_DEPARTURE, Severity.DANGER): "Back to your lane! You're on the line",
         (EventType.RED_LIGHT, Severity.DANGER): "Stop! The light is red",
+        (EventType.SOLID_LINE, Severity.DANGER): "Do not cross the solid line, no lane change here",
         (EventType.YELLOW_LIGHT, Severity.WARN): "The light is amber, better to stop",
         (EventType.STOP_SIGN, Severity.DANGER): "You did not come to a full stop at the stop sign",
         (EventType.NO_MIRROR_CHECK, Severity.DANGER): "You moved without checking your mirror and blind spot",
@@ -45,6 +47,7 @@ SHORT_LABEL = {
     EventType.UNSAFE_LANE_CHANGE: "BLIND SPOT",
     EventType.NO_MIRROR_CHECK: "NO CHECK",
     EventType.RED_LIGHT: "RED LIGHT",
+    EventType.SOLID_LINE: "SOLID LINE",
     EventType.YELLOW_LIGHT: "AMBER",
     EventType.STOP_SIGN: "STOP SIGN",
 }

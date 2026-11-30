@@ -48,6 +48,11 @@ def draw(frame: np.ndarray, r: FrameResult) -> np.ndarray:
                 label += f"  TTC {p.lead.ttc_s:.1f}s"
             _tag(out, label, (x1, max(y1 - 8, 16)), GREEN)
 
+    for s in p.signs:
+        x1, y1, x2, y2 = map(int, s.box)
+        cv2.rectangle(out, (x1, y1), (x2, y2), AMBER, 2, cv2.LINE_AA)
+        _tag(out, s.group + (f" #{s.code}" if s.code is not None else ""), (x1, max(y1 - 6, 14)), AMBER, scale=0.45)
+
     # active events banner
     y = 34
     for ev in sorted(r.active, key=lambda e: -e.severity.rank):

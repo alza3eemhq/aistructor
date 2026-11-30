@@ -50,6 +50,17 @@ def lane_departure(p: Perception, c: CoachConfig) -> Optional[Condition]:
                      {"offset": round(off, 2), "side": "right" if off > 0 else "left"})
 
 
+def solid_line(p: Perception, c: CoachConfig) -> Optional[Condition]:
+    """Crossing a solid line between lanes is prohibited (UAE road rules, road markings)."""
+    off = p.lanes.offset
+    if off is None or abs(off) < c.lane_offset_danger:
+        return None
+    side = "right" if off > 0 else "left"
+    if getattr(p.lanes, f"{side}_solid") is not True:
+        return None
+    return Condition(EventType.SOLID_LINE, Severity.DANGER, {"side": side})
+
+
 def unsafe_lane_change(p: Perception, c: CoachConfig) -> Optional[Condition]:
     """Drifting toward a side while a vehicle sits in that blind spot."""
     off = p.lanes.offset
@@ -112,7 +123,7 @@ def pedestrian_ahead(p: Perception, c: CoachConfig) -> Optional[Condition]:
 
 
 DEFAULT_RULES: list[Rule] = [collision_risk, following_too_close, stopped_too_close,
-                             lane_departure, unsafe_lane_change, no_mirror_check, pedestrian_ahead,
+                             lane_departure, solid_line, unsafe_lane_change, no_mirror_check, pedestrian_ahead,
                              traffic_light, stop_sign]
 
 
@@ -122,6 +133,6 @@ def evaluate(p: Perception, c: CoachConfig, rules: list[Rule] = DEFAULT_RULES) -
     types = {x.type for x in out}
     if EventType.COLLISION_RISK in types or EventType.STOPPED_TOO_CLOSE in types:
         out = [x for x in out if x.type != EventType.FOLLOWING_TOO_CLOSE]
-    if {EventType.UNSAFE_LANE_CHANGE, EventType.NO_MIRROR_CHECK} & {x.type for x in out}:  # more specific
+    if {EventType.UNSAFE_LANE_CHANGE, EventType.NO_MIRROR_CHECK, EventType.SOLID_LINE} & {x.type for x in out}:
         out = [x for x in out if x.type != EventType.LANE_DEPARTURE]
     return out

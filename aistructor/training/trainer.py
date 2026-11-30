@@ -11,6 +11,7 @@ from typing import Optional
 
 from ..types import FrameResult
 from .curriculum import Stage
+from .signs import GROUPS, SIGNS
 
 
 @dataclass
@@ -49,6 +50,7 @@ class Trainer:
         self._last_event_t = 0.0
         self._light_waiting: Optional[str] = None  # colour of a close light we were stopped at
         self.seen = {"light": 0, "stop": 0, "checked_moves": 0}
+        self.signs_prompted = 0
 
     def _say(self, t, key, kind, text, force=False) -> Optional[Cue]:
         if self.quiet and kind != "brief":
@@ -92,6 +94,17 @@ class Trainer:
                 self.seen["stop"] += 1
             self._last["stop"] = t
             out.append(self._say(t, "stop_ahead", "prompt", self._pick("stop_ahead")))
+
+        for sg in p.signs:
+            if sg.size < 0.03 or sg.group not in GROUPS:
+                continue
+            known = SIGNS.get(sg.code) if sg.code is not None else None
+            if known and (known.action_ar if self.ar else known.action_en):
+                text = (f"{known.ar}: {known.action_ar}" if self.ar else f"{known.en}: {known.action_en}")
+                out.append(self._say(t, f"sign_{sg.code}", "prompt", text))
+            else:
+                g = GROUPS[sg.group]
+                out.append(self._say(t, f"sign_{sg.group}", "prompt", g.prompt_ar if self.ar else g.prompt_en))
 
         if p.stop_sign_ok:
             out.append(self.praised_stop_sign(t))

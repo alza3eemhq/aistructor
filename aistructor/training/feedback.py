@@ -54,10 +54,14 @@ def lesson_feedback(report, stage: Stage, cues: list, cameras: list, language: s
     praise = [c.text for c in cues if c.kind == "praise"]
 
     # stage passed when its observable skills had no failing mistake and little to practise
+    # a stage is passed only when every one of its skills was actually checked in this lesson
+    unchecked = [k for k in stage.skills if k not in skills]
     stage_skills = [k for k in stage.skills if k in skills]
-    stage_ok = bool(stage_skills) and all(skills[k]["fails"] == 0 and skills[k]["practice"] <= 2 for k in stage_skills)
+    stage_ok = not unchecked and all(skills[k]["fails"] == 0 and skills[k]["practice"] <= 2 for k in stage_skills)
     if stage.key == "mock_test":
-        stage_ok = report.ready and len(stage_skills) == len(stage.skills)
+        stage_ok = report.ready and not unchecked
+    if stage.key == "assessment":
+        stage_ok = True  # the assessment places the learner; there is nothing to fail
 
     if stage.key == "assessment":
         start = 3 if (student and student.kind == "licensed") else 2
@@ -79,8 +83,12 @@ def lesson_feedback(report, stage: Stage, cues: list, cameras: list, language: s
     }
 
     summary = _summary(ar, report.ready, stage_ok, stage, len(praise), corrections)
+    if unchecked and stage.key != "assessment":
+        names = ("، " if ar else ", ").join(SKILLS[k].ar if ar else SKILLS[k].en for k in unchecked)
+        summary += (f" لا يمكن اجتياز المرحلة قبل فحص: {names}." if ar else f" The stage cannot be passed until these are checked: {names}.")
     return {
-        "stage": {"number": stage.number, "title": stage.ar if ar else stage.en, "passed": stage_ok},
+        "stage": {"number": stage.number, "title": stage.ar if ar else stage.en, "passed": stage_ok,
+                  "unchecked": [SKILLS[k].ar if ar else SKILLS[k].en for k in unchecked]},
         "summary": summary,
         "praise": praise,
         "corrections": corrections,
