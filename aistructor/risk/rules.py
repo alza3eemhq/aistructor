@@ -68,6 +68,24 @@ def no_mirror_check(p: Perception, c: CoachConfig) -> Optional[Condition]:
     return Condition(EventType.NO_MIRROR_CHECK, Severity.DANGER, {"side": p.unchecked_move})
 
 
+def traffic_light(p: Perception, c: CoachConfig) -> Optional[Condition]:
+    """Going on at a red light fails. On amber the instructor's rule is: better to stop."""
+    s = p.signals
+    if not s.light or s.light_size < c.light_close or p.moving is not True:
+        return None
+    if s.light == "red":
+        return Condition(EventType.RED_LIGHT, Severity.DANGER, {"light_size": s.light_size})
+    if s.light == "yellow":
+        return Condition(EventType.YELLOW_LIGHT, Severity.WARN, {"light_size": s.light_size})
+    return None
+
+
+def stop_sign(p: Perception, c: CoachConfig) -> Optional[Condition]:
+    if not p.stop_sign_run:
+        return None
+    return Condition(EventType.STOP_SIGN, Severity.DANGER, {})
+
+
 def stopped_too_close(p: Perception, c: CoachConfig) -> Optional[Condition]:
     """Stopped behind a car, you should still see its tyres and a bit of the road."""
     if not p.lead or p.lead.ground_gap is None:
@@ -94,7 +112,8 @@ def pedestrian_ahead(p: Perception, c: CoachConfig) -> Optional[Condition]:
 
 
 DEFAULT_RULES: list[Rule] = [collision_risk, following_too_close, stopped_too_close,
-                             lane_departure, unsafe_lane_change, no_mirror_check, pedestrian_ahead]
+                             lane_departure, unsafe_lane_change, no_mirror_check, pedestrian_ahead,
+                             traffic_light, stop_sign]
 
 
 def evaluate(p: Perception, c: CoachConfig, rules: list[Rule] = DEFAULT_RULES) -> list[Condition]:

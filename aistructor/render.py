@@ -31,9 +31,13 @@ def draw(frame: np.ndarray, r: FrameResult) -> np.ndarray:
         for ln in (l, rt):
             cv2.line(out, (ln[0], ln[1]), (ln[2], ln[3]), GREEN, 3, cv2.LINE_AA)
 
-    # road users
+    # road users and traffic control
     lead_box = p.lead.detection.box if p.lead else None
     for d in p.detections:
+        if d.label in ("traffic light", "stop sign"):
+            x1, y1, x2, y2 = map(int, d.box)
+            cv2.rectangle(out, (x1, y1), (x2, y2), AMBER, 2, cv2.LINE_AA)
+            continue
         x1, y1, x2, y2 = map(int, d.box)
         is_lead = d.box == lead_box
         color = GREEN if is_lead else WHITE
@@ -54,6 +58,10 @@ def draw(frame: np.ndarray, r: FrameResult) -> np.ndarray:
     hud = []
     if p.lanes.offset is not None:
         hud.append(f"lane offset {p.lanes.offset:+.2f}")
+    if p.signals.light:
+        hud.append(f"light {p.signals.light}")
+    if p.moving is not None:
+        hud.append("moving" if p.moving else "stopped")
     if p.gaze:
         hud.append(f"driver looks {p.gaze}")
     for side, busy in sorted(p.blind_spot.items()):

@@ -28,6 +28,9 @@ class EventType(str, Enum):
     STOPPED_TOO_CLOSE = "stopped_too_close"
     UNSAFE_LANE_CHANGE = "unsafe_lane_change"
     NO_MIRROR_CHECK = "no_mirror_check"
+    RED_LIGHT = "red_light"
+    YELLOW_LIGHT = "yellow_light"
+    STOP_SIGN = "stop_sign"
 
 
 @dataclass
@@ -72,6 +75,14 @@ class LeadVehicle:
 
 
 @dataclass
+class SignalState:
+    """Traffic control ahead. Sizes are the object's height as a share of the frame (bigger = closer)."""
+    light: Optional[str] = None  # "red", "yellow", "green"
+    light_size: float = 0.0
+    stop_sign_size: float = 0.0
+
+
+@dataclass
 class Perception:
     t: float
     frame_size: tuple[int, int]  # width, height
@@ -86,6 +97,11 @@ class Perception:
     # and the side of a move into another lane that had no mirror and shoulder check.
     gaze: Optional[str] = None
     unchecked_move: Optional[str] = None
+    signals: SignalState = field(default_factory=SignalState)
+    moving: Optional[bool] = None  # from the road camera until OBD-II speed is connected
+    stop_sign_run: bool = False  # passed a stop sign without stopping
+    stop_sign_ok: bool = False  # passed a stop sign after a full stop
+    checked_move: Optional[str] = None  # side of a move that started with a proper mirror and shoulder check
 
 
 @dataclass

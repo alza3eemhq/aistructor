@@ -7,7 +7,8 @@ import numpy as np
 
 from .config import CoachConfig
 from .messages import message_for
-from .perception import BlindSpotMonitor, HeadTracker, HoughLaneDetector, LeadTracker, YoloDetector
+from .perception import (BlindSpotMonitor, HeadTracker, HoughLaneDetector, LeadTracker, MotionEstimator,
+                         SignalReader, YoloDetector)
 from .report import TripReport
 from .risk import DEFAULT_RULES, EventEngine, evaluate
 from .types import Event, FrameResult, Perception
@@ -31,6 +32,13 @@ class Coach:
         self.blind_spots = BlindSpotMonitor(self.detector, c.blind_spot_min_height)
         self.head: Optional[HeadTracker] = None  # created when a cabin camera frame first arrives
         self._move_start: dict[str, float] = {}
+        self._checked_move: Optional[str] = None
+        self.signals = SignalReader()
+        self.motion = MotionEstimator(c.hood_line, c.moving_threshold)
+        self._stop_seen: Optional[float] = None    # when a close stop sign was first seen
+        self._stop_last: float = 0.0               # when it was last seen
+        self._stopped_since: Optional[float] = None
+        self._stopped_at_sign = False
         self.rules = rules or DEFAULT_RULES
         self.engine = EventEngine(c)
         self._last_t = 0.0
@@ -56,8 +64,36 @@ class Coach:
                 self.head = HeadTracker(c.pose_model, c.device, c.image_size, c.glance_threshold)
             gaze = self.head.update(cabin, t)
             unchecked = self._unchecked_move(lanes.offset, t)
+        checked, self._checked_move = self._checked_move, None
+        signals = self.signals.read(frame, detections)
+        moving = self.motion.update(frame, t)
+        if speed_kmh is not None:
+            moving = speed_kmh > 3
+        stop = self._stop_sign(signals.stop_sign_size, moving, t)
         return Perception(t=t, frame_size=(w, h), detections=detections, lanes=lanes, lead=lead,
-                          speed_kmh=speed_kmh, blind_spot=blind, gaze=gaze, unchecked_move=unchecked)
+                          speed_kmh=speed_kmh, blind_spot=blind, gaze=gaze, unchecked_move=unchecked,
+                          signals=signals, moving=moving, stop_sign_run=stop == "ran", stop_sign_ok=stop == "ok",
+                          checked_move=checked)
+
+    def _stop_sign(self, size: float, moving: Optional[bool], t: float) -> Optional[str]:
+        """Once per stop sign, as we leave it behind: "ran" without a full stop, "ok" after one."""
+        c = self.config
+        if moving is False:
+            self._stopped_since = self._stopped_since if self._stopped_since is not None else t
+        else:
+            self._stopped_since = None
+        if size >= c.stop_sign_close:
+            if self._stop_seen is None:
+                self._stop_seen, self._stopped_at_sign = t, False
+            self._stop_last = t
+        if self._stop_seen is not None and self._stopped_since is not None and t - self._stopped_since >= c.stop_min_s:
+            self._stopped_at_sign = True
+        if self._stop_seen is not None and size < c.stop_sign_close and t - self._stop_last > 0.5:
+            if moving is not True:  # not under way yet, keep waiting
+                return None
+            self._stop_seen = None
+            return "ok" if self._stopped_at_sign else "ran"
+        return None
 
     def _unchecked_move(self, offset: Optional[float], t: float) -> Optional[str]:
         """Side of a move toward another lane with no glance to that side shortly before it started."""
@@ -70,8 +106,11 @@ class Coach:
                 del self._move_start[s]
         if side is None:
             return None
+        new = side not in self._move_start
         start = self._move_start.setdefault(side, t)
         checked = self.head.last_check[side] >= start - c.mirror_check_window_s
+        if checked and new:
+            self._checked_move = side
         return None if checked else side
 
     def process(self, frame: np.ndarray, t: float, speed_kmh: Optional[float] = None,

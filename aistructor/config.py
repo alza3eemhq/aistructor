@@ -46,6 +46,12 @@ class CoachConfig:
     mirror_check_window_s: float = 3.0
     pose_model: str = "yolo11n-pose.pt"
 
+    # Traffic lights and stop signs: this big (share of frame height) means we are at the junction
+    light_close: float = 0.06
+    stop_sign_close: float = 0.08
+    stop_min_s: float = 1.0  # a full stop at a stop sign lasts at least this long
+    moving_threshold: float = 0.004  # road flow per second, share of frame width
+
     # Pedestrians
     pedestrian_min_height: float = 0.12  # share of frame height before we warn
 

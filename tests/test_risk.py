@@ -117,7 +117,7 @@ def test_report_is_pass_or_fail():
     fail = Event(EventType.COLLISION_RISK, Severity.DANGER, 5.0, 6.0)
     assert TripReport(60, [warn]).ready
     r = TripReport(60, [warn, fail], language="ar")
-    assert not r.ready and r.verdict == "غير جاهز للفحص بعد"
+    assert not r.ready and r.verdict == "هذه الحصة: راسب"
     d = r.to_dict()
     assert len(d["fails"]) == 1 and len(d["practice"]) == 1 and "score" not in d
 
@@ -182,7 +182,7 @@ def test_glance_against_learned_baseline():
     from aistructor.perception.cabin import HeadTracker
     h = HeadTracker.__new__(HeadTracker)  # no model needed for the logic
     from collections import deque
-    h.glance_threshold, h.baseline_s, h._yaws = 0.25, 10.0, deque()
+    h.glance_threshold, h.baseline_s, h._yaws, h.merge_s, h.glances, h.gaze = 0.25, 10.0, deque(), 0.6, [], None
     h.last_check = {"left": float("-inf"), "right": float("-inf")}
     for i in range(30):  # driver looks at the road with the head a little to the left of the camera
         assert h.update_from_keypoints(_face(330), i * 0.1) == "forward"
@@ -195,7 +195,7 @@ def test_move_without_glance_fails_and_with_glance_passes():
     from aistructor.perception.cabin import HeadTracker
     from collections import deque
     coach = Coach.__new__(Coach)
-    coach.config, coach._move_start = C, {}
+    coach.config, coach._move_start, coach._checked_move = C, {}, None
     coach.head = HeadTracker.__new__(HeadTracker)
     coach.head.last_check = {"left": float("-inf"), "right": float("-inf")}
     assert coach._unchecked_move(0.1, 1.0) is None
@@ -203,6 +203,69 @@ def test_move_without_glance_fails_and_with_glance_passes():
     coach._unchecked_move(0.0, 3.0)                        # back in lane
     coach.head.last_check["right"] = 9.0                   # looked right
     assert coach._unchecked_move(0.7, 10.5) is None        # moved within 3 s of the glance
+    assert coach._checked_move == "right"                  # and that is worth praise
     p = perception(offset=0.7)
     p.unchecked_move = "left"
     assert [x.type for x in evaluate(p, C)] == [EventType.NO_MIRROR_CHECK]
+
+
+def test_flickering_glance_counts_once():
+    from collections import deque
+    from aistructor.perception.cabin import HeadTracker
+    h = HeadTracker.__new__(HeadTracker)
+    h.glance_threshold, h.baseline_s, h._yaws, h.merge_s, h.glances, h.gaze = 0.25, 10.0, deque(), 0.6, [], None
+    h.last_check = {"left": float("-inf"), "right": float("-inf")}
+    t = 0.0
+    for _ in range(30):
+        h.update_from_keypoints(_face(330), t); t += 0.1
+    for nose in (295, 312, 295, 312, 295):  # head wobbling right at the edge, then back past it
+        h.update_from_keypoints(_face(nose), t); t += 0.1
+    for _ in range(10):
+        h.update_from_keypoints(_face(330), t); t += 0.1
+    h.update_from_keypoints(_face(295), t)  # a real second glance, well after the first
+    assert [g for g, _ in h.glances] == ["right", "right"]
+
+
+def _light(lit):
+    import numpy as np
+    img = np.zeros((90, 30, 3), np.uint8)
+    rows = {"red": (5, 25), "yellow": (35, 55), "green": (65, 85)}[lit]
+    colour = {"red": (0, 0, 255), "yellow": (0, 200, 255), "green": (80, 255, 0)}[lit]
+    img[rows[0]:rows[1], 5:25] = colour
+    return img
+
+
+def test_light_colour_from_lit_lamp():
+    from aistructor.perception.signals import light_colour
+    for c in ("red", "yellow", "green"):
+        assert light_colour(_light(c), (0, 0, 30, 90)) == c
+    import numpy as np
+    assert light_colour(np.zeros((90, 30, 3), np.uint8), (0, 0, 30, 90)) is None
+
+
+def test_red_and_amber_rules_need_us_moving_and_close():
+    from aistructor.types import SignalState
+    p = perception()
+    p.signals, p.moving = SignalState("red", 0.1), True
+    assert [x.type for x in evaluate(p, C)] == [EventType.RED_LIGHT]
+    p.moving = False
+    assert evaluate(p, C) == []
+    p.signals, p.moving = SignalState("yellow", 0.1), True
+    assert evaluate(p, C)[0].severity == Severity.WARN
+    p.signals = SignalState("red", 0.02)  # far away
+    assert evaluate(p, C) == []
+
+
+def test_stop_sign_needs_a_full_stop():
+    from aistructor.coach import Coach
+    def fresh():
+        c = Coach.__new__(Coach)
+        c.config, c._stop_seen, c._stop_last, c._stopped_since, c._stopped_at_sign = C, None, 0.0, None, False
+        return c
+    c = fresh()  # rolls past
+    out = [c._stop_sign(s, True, t / 10) for t, s in enumerate([0.1] * 10 + [0.0] * 10)]
+    assert out.count("ran") == 1 and "ok" not in out
+    c = fresh()  # stops for 1.5 s, then goes
+    seq = [(0.1, True)] * 5 + [(0.12, False)] * 15 + [(0.0, True)] * 10
+    out = [c._stop_sign(s, m, t / 10) for t, (s, m) in enumerate(seq)]
+    assert out.count("ok") == 1 and "ran" not in out

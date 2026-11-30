@@ -8,7 +8,8 @@ import numpy as np
 from ..types import Detection
 
 # COCO class ids we care about
-ROAD_CLASSES = {0: "person", 1: "bicycle", 2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
+ROAD_CLASSES = {0: "person", 1: "bicycle", 2: "car", 3: "motorcycle", 5: "bus", 7: "truck",
+                9: "traffic light", 11: "stop sign"}
 VEHICLES = {"car", "bus", "truck", "motorcycle"}
 
 

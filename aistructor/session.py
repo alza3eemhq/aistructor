@@ -54,6 +54,9 @@ def compose(road: np.ndarray, extra: dict[str, np.ndarray]) -> np.ndarray:
 def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None, out_dir: str = "lesson",
                 live: bool = False, stride: int = 1, show: bool = False,
                 on_event: Optional[Callable[[Event], None]] = None,
+                on_cue: Optional[Callable] = None,
+                stage=None, student=None, store=None, instructor_marks: Optional[list] = None,
+                voice: bool = False,
                 on_frame: Optional[Callable[[np.ndarray, float], None]] = None,
                 on_progress: Optional[Callable[[float], None]] = None,
                 max_seconds: Optional[float] = None) -> TripReport:
@@ -61,9 +64,40 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
 
     from .render import draw
 
+    from .training import Trainer, apply_to_student, lesson_feedback
+    from .training import stage as get_stage
+
     os.makedirs(out_dir, exist_ok=True)
     video_path = os.path.join(out_dir, "lesson.mp4")
     coach = Coach(config)
+    lang = coach.config.language
+    lesson_stage = get_stage(stage if stage is not None else (student.stage if student else 1))
+    trainer = Trainer(lesson_stage, lang, config=coach.config)
+    quiet = lesson_stage.key == "mock_test"  # like the real examiner: no corrections while driving
+    spoken: list = []  # (t, text, urgent) for the voice track
+    speaker = None
+    if voice and live and not quiet:
+        from .voice import Speaker
+        speaker = Speaker(lang)
+
+    def _cue(c):
+        spoken.append((c.t, c.text, False))
+        if speaker:
+            speaker.say(c.text)
+        if on_cue:
+            on_cue(c)
+
+    def _event(e):
+        if not quiet:
+            spoken.append((e.t_start, e.message, True))
+            if speaker:
+                speaker.say(e.message, urgent=True)
+        if on_event:
+            on_event(e)
+
+    first = trainer.start()
+    if first:
+        _cue(first)
     writer = None
     with CameraRig(sources, live=live) as rig:
         fps = rig.fps / (1 if live else stride)
@@ -74,8 +108,9 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
             road = frames.pop("road")
             r = coach.process(road, t, extra=frames)
             for e in r.started:
-                if on_event:
-                    on_event(e)
+                _event(e)
+            for cue in trainer.update(r):
+                _cue(cue)
             view = compose(draw(road, r), frames)
             if writer is None:
                 h, w = view.shape[:2]
@@ -92,6 +127,9 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
     if writer:
         writer.release()
         _to_h264(video_path)
+        if voice and spoken:
+            from .voice import add_voice_track
+            add_voice_track(video_path, spoken, lang)
     if show:
         cv2.destroyAllWindows()
 
@@ -106,9 +144,20 @@ def run_session(sources: dict[str, Source], config: Optional[CoachConfig] = None
     for group in ("fails", "practice"):
         for ev in data[group]:
             ev["clip"] = clips.get((ev["type"], ev["t_start"]))
+    cams = list(sources)
+    fb = lesson_feedback(report, lesson_stage, trainer.cues, cams, lang, student, instructor_marks)
+    data["training"] = fb
+    if student is not None:
+        apply_to_student(student, report, fb, cams)
+        if store is not None:
+            store.save(student)
+        data["student"] = {"id": student.id, "name": student.name, "hours": student.hours,
+                           "stage": student.stage, "mastery": student.mastery,
+                           "readiness": student.readiness(lang)}
     with open(os.path.join(out_dir, "report.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     report.clips = clips
+    report.training = fb
     return report
 
 

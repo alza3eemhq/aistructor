@@ -41,9 +41,20 @@ def _say(e):
     print(f"[{e.t_start:6.1f}s] {e.severity.value:6s} {e.type.value:20s} {e.message}", flush=True)
 
 
+def _cue(c):
+    print(f"[{c.t:6.1f}s] {c.kind:8s} {c.text}", flush=True)
+
+
 def _finish(rep, out_dir):
     print(f"\n{rep.verdict} · {len(rep.fails)} fail · {len(rep.practice)} practice · {rep.duration_s:.1f}s")
     print("not checked yet: " + ", ".join(rep.to_dict()["not_checked"]))
+    fb = getattr(rep, "training", None)
+    if fb:
+        print("\n" + fb["summary"])
+        for c in fb["corrections"]:
+            print(f"- {c['why']}\n  {c['fix']}")
+        nl = fb["next_lesson"]
+        print(f"next lesson: stage {nl['stage']} · {nl['title']} · focus: {', '.join(nl['focus'])}")
     print(f"saved: {os.path.join(out_dir, 'report.json')}, lesson.mp4, clips/")
 
 
@@ -55,6 +66,11 @@ def main(argv=None) -> int:
         p.add_argument("--vehicle", default="corolla_2026", choices=list(PROFILES))
         p.add_argument("--lang", default="ar", choices=["ar", "en"])
         p.add_argument("--out-dir", default=None, help="folder for the report, video and clips")
+        p.add_argument("--student", help="learner's name; created on first use, and the lesson is added to their record")
+        p.add_argument("--type", dest="kind", default="new", choices=["new", "licensed"],
+                       help="new learner, or holds a licence from another country (for a new learner record)")
+        p.add_argument("--stage", type=int, help="curriculum stage 1-7 (default: the learner's next stage)")
+        p.add_argument("--students-dir", default="students")
 
     s = sub.add_parser("sim", help="simulation: open the upload page in the browser")
     s.add_argument("--port", type=int, default=7860)
@@ -64,6 +80,7 @@ def main(argv=None) -> int:
     a.add_argument("--cam", action="append", help=f"another camera as role=video. Roles: {', '.join(ROLES[1:])}")
     a.add_argument("--stride", type=int, default=1, help="analyse every Nth frame")
     a.add_argument("--hfov", type=float, help="override the road camera's field of view, degrees")
+    a.add_argument("--voice", action="store_true", help="add the instructor's voice to the lesson video")
     common(a)
 
     ct = sub.add_parser("cabin-test", help="try the cabin camera on a webcam: turn your head and watch it")
@@ -73,10 +90,45 @@ def main(argv=None) -> int:
     lv.add_argument("--cam", action="append", required=True,
                     help="camera as role=index or role=url, e.g. road=0 or right_rear=rtsp://...")
     lv.add_argument("--no-window", action="store_true", help="do not show the live view")
+    lv.add_argument("--no-voice", action="store_true", help="text only, no spoken instructor")
+
+    vt = sub.add_parser("voice-test", help="hear the instructor's voice")
+    vt.add_argument("--lang", default="ar", choices=["ar", "en"])
+    vp = sub.add_parser("voice-prepare", help="download every sentence once, so the car needs no internet")
+    vp.add_argument("--lang", default="ar", choices=["ar", "en"])
+    sl = sub.add_parser("students", help="list learners and where each one is")
+    sl.add_argument("--students-dir", default="students")
+    sl.add_argument("--lang", default="ar", choices=["ar", "en"])
     common(lv)
 
     args = ap.parse_args(argv)
     from .session import run_session
+
+    if args.cmd == "voice-test":
+        from .voice import play, synth
+        text = "مرحبًا، أنا مدرّبك. انتبه، أنت تخرج من المسار." if args.lang == "ar" else \
+            "Hello, I am your instructor. Careful, you are drifting out of your lane."
+        path = synth(text, args.lang)
+        if path:
+            play(path)
+            print("ok:", text)
+        return 0 if path else 1
+
+    if args.cmd == "voice-prepare":
+        from .voice import prepare
+        ok, n = prepare(args.lang)
+        print(f"ready offline: {ok} of {n} sentences")
+        return 0 if ok == n else 1
+
+    if args.cmd == "students":
+        from .training import StudentStore, stage
+        for s in StudentStore(args.students_dir).list():
+            r = s.readiness(args.lang)
+            st = stage(s.stage)
+            print(f"{s.name:24s} {s.kind:9s} lessons {len(s.lessons):2d}  hours {s.hours:5.2f}  "
+                  f"next: {st.number} {st.ar if args.lang == 'ar' else st.en}  "
+                  f"{'READY' if r['ready'] else 'not ready'}")
+        return 0
 
     if args.cmd == "cabin-test":
         from .cabin_test import run
@@ -89,14 +141,20 @@ def main(argv=None) -> int:
         return 0
 
     out_dir = args.out_dir or os.path.join("lessons", time.strftime("%Y%m%d-%H%M%S"))
+    store = student = None
+    if args.student:
+        from .training import StudentStore
+        store = StudentStore(args.students_dir)
+        student = store.get(store.make_id(args.student)) or store.create(args.student, args.kind)
+    kw = dict(stage=args.stage, student=student, store=store, on_event=_say, on_cue=_cue)
     if args.cmd == "analyze":
         sources = {"road": args.video, **_cams(args.cam)}
-        rep = run_session(sources, _config(args), out_dir=out_dir, stride=args.stride, on_event=_say)
+        rep = run_session(sources, _config(args), out_dir=out_dir, stride=args.stride, voice=args.voice, **kw)
     else:
         sources = _cams(args.cam)
         print("lesson started. press q in the window to finish.", flush=True)
         rep = run_session(sources, _config(args), out_dir=out_dir, live=True,
-                          show=not args.no_window, on_event=_say)
+                          show=not args.no_window, voice=not args.no_voice, **kw)
     _finish(rep, out_dir)
     return 0
 

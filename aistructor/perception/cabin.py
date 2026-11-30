@@ -47,7 +47,7 @@ def head_yaw(kp: np.ndarray, min_conf: float = 0.4) -> Optional[float]:
 
 class HeadTracker:
     def __init__(self, model: str = "yolo11n-pose.pt", device: str = "cpu", image_size: int = 640,
-                 glance_threshold: float = 0.25, baseline_s: float = 10.0):
+                 glance_threshold: float = 0.25, baseline_s: float = 10.0, merge_s: float = 0.6):
         from ultralytics import YOLO
 
         self.model = YOLO(model)
@@ -55,6 +55,8 @@ class HeadTracker:
         self.image_size = image_size
         self.glance_threshold = glance_threshold
         self.baseline_s = baseline_s
+        self.merge_s = merge_s  # a second glance to the same side this soon after the last one is the same glance
+        self.glances: list[tuple[str, float]] = []  # (side, start time), one entry per real glance
         self._yaws: deque = deque()
         self.last_check: dict[str, float] = {"left": float("-inf"), "right": float("-inf")}
         self.gaze: Optional[str] = None
@@ -84,12 +86,21 @@ class HeadTracker:
             self._yaws.popleft()
         base = median(y for _, y in self._yaws)
         delta = yaw - base
-        if delta >= self.glance_threshold:
-            self.gaze = "right"
-        elif delta <= -self.glance_threshold:
-            self.gaze = "left"
+        # hysteresis: entering a side needs the full threshold, leaving it needs the head back past 60%,
+        # so a head resting near the edge does not flicker in and out
+        enter, leave = self.glance_threshold, self.glance_threshold * 0.6
+        prev = self.gaze if self.gaze in ("left", "right") else None
+        if prev == "right" and delta >= leave or delta >= enter:
+            gaze = "right"
+        elif prev == "left" and delta <= -leave or delta <= -enter:
+            gaze = "left"
         else:
-            self.gaze = "forward"
-        if self.gaze in self.last_check:
-            self.last_check[self.gaze] = t
-        return self.gaze
+            gaze = "forward"
+        if gaze in self.last_check:
+            if gaze != prev:
+                last_same = next((s for s in reversed(self.glances) if s[0] == gaze), None)
+                if last_same is None or t - self.last_check[gaze] > self.merge_s:
+                    self.glances.append((gaze, t))
+            self.last_check[gaze] = t
+        self.gaze = gaze
+        return gaze

@@ -23,8 +23,7 @@ def run(source=0, threshold: float = 0.25, mirror: bool = True) -> None:
     if not cap.isOpened():
         raise SystemExit(f"cannot open camera {source}")
     head = HeadTracker(glance_threshold=threshold)
-    counts = {"left": 0, "right": 0}
-    prev = None
+    seen = 0
     t0 = time.monotonic()
     print("look ahead for 3 seconds so it learns your normal pose, then turn your head. q to quit.")
     while True:
@@ -33,10 +32,10 @@ def run(source=0, threshold: float = 0.25, mirror: bool = True) -> None:
             break
         t = time.monotonic() - t0
         gaze = head.update(frame, t)
-        if gaze in counts and gaze != prev:
-            counts[gaze] += 1
-            print(f"[{t:5.1f}s] glance {gaze}")
-        prev = gaze
+        for side, start in head.glances[seen:]:
+            print(f"[{start:5.1f}s] glance {side}")
+        seen = len(head.glances)
+        counts = {s: sum(1 for g, _ in head.glances if g == s) for s in ("left", "right")}
         view = frame.copy()
         kp = head.keypoints
         if kp is not None:
@@ -47,7 +46,7 @@ def run(source=0, threshold: float = 0.25, mirror: bool = True) -> None:
             view = cv2.flip(view, 1)
         label = {"left": "LOOKING LEFT", "right": "LOOKING RIGHT", "forward": "LOOKING AHEAD",
                  None: "NO FACE"}[gaze]
-        color = AMBER if gaze in counts else (GREEN if gaze else WHITE)
+        color = AMBER if gaze in ("left", "right") else (GREEN if gaze else WHITE)
         cv2.putText(view, label, (16, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, color, 2, cv2.LINE_AA)
         yaw = "--" if head.yaw is None else f"{head.yaw:+.2f}"
         cv2.putText(view, f"yaw {yaw}   left {counts['left']}   right {counts['right']}   (q to quit)",
@@ -59,4 +58,5 @@ def run(source=0, threshold: float = 0.25, mirror: bool = True) -> None:
             break
     cap.release()
     cv2.destroyAllWindows()
+    counts = {s: sum(1 for g, _ in head.glances if g == s) for s in ("left", "right")}
     print(f"glances: left {counts['left']}, right {counts['right']}")

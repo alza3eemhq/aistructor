@@ -1,0 +1,109 @@
+"""The instructor's voice during the lesson: a briefing, prompts before the
+hard moments, praise when it is done right, and the stage's reminder now and
+then. Corrections for mistakes come from the rules; this adds the teaching.
+
+In the mock test the trainer stays quiet, like the real examiner.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+from ..types import FrameResult
+from .curriculum import Stage
+
+
+@dataclass
+class Cue:
+    t: float
+    key: str
+    kind: str  # "brief", "prompt", "praise", "reminder"
+    text: str
+
+    def to_dict(self) -> dict:
+        return {"t": round(self.t, 2), "key": self.key, "kind": self.kind, "text": self.text}
+
+
+PROMPTS = {
+    "light_ahead": ("إشارة ضوئية أمامك، خفّف السرعة واستعدّ للتوقّف.", "Traffic light ahead: ease off and be ready to stop."),
+    "stop_ahead": ("إشارة قف أمامك، يجب التوقّف التامّ.", "Stop sign ahead: you must stop completely."),
+    "praise_check": ("أحسنت، نظرت في المرآة والتفتّ قبل التحرّك.", "Well done: mirror and shoulder check before moving."),
+    "praise_red": ("أحسنت، توقّفت عند الإشارة الحمراء.", "Well done: you stopped at the red light."),
+    "praise_amber": ("أحسنت، توقّفت عند الإشارة الصفراء.", "Well done: you stopped on amber."),
+    "praise_stop": ("أحسنت، توقّفت توقّفًا تامًّا عند إشارة قف.", "Well done: a full stop at the stop sign."),
+}
+
+
+class Trainer:
+    def __init__(self, stage: Stage, language: str = "ar", cooldown_s: float = 20.0, min_gap_s: float = 4.0,
+                 reminder_every_s: float = 120.0, config=None):
+        self.stage = stage
+        self.ar = language == "ar"
+        self.quiet = stage.key == "mock_test"
+        self.cooldown_s, self.min_gap_s, self.reminder_every_s = cooldown_s, min_gap_s, reminder_every_s
+        self.light_prompt_size = 0.035
+        self.close = config.light_close if config else 0.06
+        self.cues: list[Cue] = []
+        self._last: dict[str, float] = {}
+        self._last_any = float("-inf")
+        self._last_event_t = 0.0
+        self._light_waiting: Optional[str] = None  # colour of a close light we were stopped at
+        self.seen = {"light": 0, "stop": 0, "checked_moves": 0}
+
+    def _say(self, t, key, kind, text, force=False) -> Optional[Cue]:
+        if self.quiet and kind != "brief":
+            return None
+        if not force and (t - self._last.get(key, float("-inf")) < self.cooldown_s or t - self._last_any < self.min_gap_s):
+            return None
+        cue = Cue(t, key, kind, text)
+        self.cues.append(cue)
+        self._last[key], self._last_any = t, t
+        return cue
+
+    def _pick(self, key):
+        ar, en = PROMPTS[key]
+        return ar if self.ar else en
+
+    def start(self) -> Cue:
+        return self._say(0.0, "brief", "brief", self.stage.briefing_ar if self.ar else self.stage.briefing_en, force=True)
+
+    def update(self, r: FrameResult) -> list[Cue]:
+        p, t, out = r.perception, r.perception.t, []
+        if r.started:
+            self._last_event_t = t
+            self._last_any = t  # the correction is being spoken; do not talk over it
+        s = p.signals
+
+        if s.light and s.light_size >= self.light_prompt_size:
+            if "light" not in self._last or t - self._last["light"] > self.cooldown_s:
+                self.seen["light"] += 1
+            self._last["light"] = t
+            if s.light in ("red", "yellow") and s.light_size < self.close and p.moving is not False:
+                out.append(self._say(t, "light_ahead", "prompt", self._pick("light_ahead")))
+            if s.light in ("red", "yellow") and s.light_size >= self.close and p.moving is False:
+                self._light_waiting = s.light
+        if self._light_waiting and p.moving is True and (not s.light or s.light == "green"):
+            out.append(self._say(t, "praise_light", "praise",
+                                 self._pick("praise_red" if self._light_waiting == "red" else "praise_amber")))
+            self._light_waiting = None
+
+        if s.stop_sign_size >= 0.04:
+            if "stop" not in self._last or t - self._last["stop"] > self.cooldown_s:
+                self.seen["stop"] += 1
+            self._last["stop"] = t
+            out.append(self._say(t, "stop_ahead", "prompt", self._pick("stop_ahead")))
+
+        if p.stop_sign_ok:
+            out.append(self.praised_stop_sign(t))
+
+        if p.checked_move:
+            self.seen["checked_moves"] += 1
+            out.append(self._say(t, "praise_check", "praise", self._pick("praise_check"), force=True))
+
+        reminder = self.stage.reminder_ar if self.ar else self.stage.reminder_en
+        if reminder and t - max(self._last_event_t, self._last.get("reminder", 0.0)) >= self.reminder_every_s:
+            out.append(self._say(t, "reminder", "reminder", reminder))
+        return [c for c in out if c]
+
+    def praised_stop_sign(self, t: float) -> Optional[Cue]:
+        return self._say(t, "praise_stop", "praise", self._pick("praise_stop"))

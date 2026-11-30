@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "AIstructor License (source-available, non-commercial)" }
 authors = [{ name = "Mohammed Abdullah", email = "245815331+alza3eemhq@users.noreply.github.com" }]
-dependencies = ["numpy>=1.24", "opencv-python>=4.8", "ultralytics>=8.3", "lap>=0.5.12", "imageio-ffmpeg>=0.5", "gradio>=4"]
+dependencies = ["numpy>=1.24", "opencv-python>=4.8", "ultralytics>=8.3", "lap>=0.5.12", "imageio-ffmpeg>=0.5", "gradio>=4", "edge-tts>=6"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

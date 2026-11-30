@@ -16,9 +16,33 @@ The rules come from a street-driving instructor in Al Ain with more than 25 year
 | Drifting out of the lane | Lane lines from colour, edges and Hough lines, and where the camera sits between them. On the line counts as losing lane control |
 | Pedestrian in your path | Person detected in front of the car |
 | Unsafe lane change | Drifting toward a side while the rear-facing side camera sees a car in that blind spot |
+| Red light, amber, stop sign | Lights and stop signs found by YOLO, the light's colour read from the lit lamp, and whether we are moving from the road's optical flow. Going on at red or rolling a stop sign fails; on amber, better to stop |
 | No mirror and shoulder check | The cabin camera tracks the driver's head with a pose model; moving toward a side without a glance to that side in the 3 seconds before fails |
 
 Detection and tracking use [YOLO](https://github.com/ultralytics/ultralytics) with ByteTrack. Each frame's findings go through a small event engine that waits until a situation lasts long enough, keeps it open through brief gaps, and stays quiet for a few seconds after speaking, so the coach does not nag.
+
+## An instructor, not just a camera
+
+AIstructor teaches. It follows a curriculum built from an Al Ain street instructor's way of teaching, keeps a record for every learner, and talks during the lesson like an instructor would:
+
+- **Before the lesson**: a briefing for the stage, e.g. *"Today we practise lane changes: signal, mirror, shoulder check, then move."*
+- **During the lesson**: prompts before the hard moments (*"Traffic light ahead: ease off and be ready to stop"*), corrections when something goes wrong, and praise when it is done right (*"Well done: mirror and shoulder check before moving"*). In the mock test it stays quiet, like the examiner.
+- **After the lesson**: every mistake with why it matters and how to fix it, what went well, the skills, and the plan for the next lesson.
+- **Across lessons**: hours, skills and stages per learner, and whether they are ready for the real test (at least 6 street hours, mock test passed, every skill mastered).
+
+| Stage | Lesson |
+| --- | --- |
+| 1 | Assessment lesson |
+| 2 | Control and speed on quiet streets |
+| 3 | Mirrors and lane changes |
+| 4 | Traffic lights and junctions |
+| 5 | Roundabouts |
+| 6 | Full drive |
+| 7 | Mock test |
+
+New learners start at stage 2 after the assessment; learners who hold a licence from another country can start at stage 3.
+
+The voice is a neural Arabic (UAE) or English voice. `aistructor voice-prepare` downloads every sentence once so the car needs no internet.
 
 ## Pass or fail, like the real test
 
@@ -58,10 +82,17 @@ pip install -e .
 
 ## Use it
 
-Simulation in the browser: upload the front camera video and get the verdict, the annotated lesson and a clip per mistake.
+Simulation in the browser: pick the learner, upload the front camera video, and get the lesson feedback, the next lesson, the annotated lesson with the instructor's voice, and a clip per mistake.
 
 ```bash
 aistructor sim
+```
+
+A lesson for a learner from the command line, and the learners' progress:
+
+```bash
+aistructor analyze front.mp4 --student "Ahmed Saeed" --type licensed --voice
+aistructor students
 ```
 
 Simulation from the command line:
@@ -103,7 +134,7 @@ Every threshold lives in `CoachConfig`, and every rule is a plain function, so y
 
 ```
 aistructor/
-  perception/   detector (YOLO + tracking), lanes, lead vehicle, blind spots, driver's head
+  perception/   detector (YOLO + tracking), lanes, lead vehicle, blind spots, driver's head, lights and signs, motion
   risk/         rules and the event engine
   messages.py   what the coach says, Arabic and English
   render.py     overlay drawing
@@ -112,6 +143,8 @@ aistructor/
   rig.py        reads all cameras together, from files or live
   session.py    one lesson end to end: video, clips, report
   sim.py        simulation page in the browser
+  training/     curriculum, learner records, the instructor's cues, lesson feedback
+  voice.py      the instructor's voice
   coach.py      the pipeline
 ```
 
